@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "vimax",
+  "version": "0.1.0",
+  "description": "Plan storyboards, render videos, and inspect artifacts using ViMax.",
+  "author": { "name": "HKUDS" },
+  "repository": "https://github.com/HKUDS/ViMax",
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "ViMax",
+        "shortDescription": "Plan and render videos with ViMax."
+      }
+    }
+  }
+}

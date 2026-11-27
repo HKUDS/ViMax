@@ -188,6 +188,7 @@ Web UI 将 Agent 对话、项目产物、分镜预览与渲染进度集中在同
 
 - ✅ 🖥️ **支持产物、分镜与渲染预览的 Web 前端工作区**
 - ✅ 🤖 **Agent Loop + TUI 交互式工作流**
+- ✅ 🔌 **Codex 和 Claude Code 插件集成（MCP）**
 - ✅ 🎬 **Seedance 2.0 Fast 视频生成支持**
 - ✅ 🖼️ **GPT Image 2 图像生成支持**
 - ☑️ 🎬 **MiniMax H3 视频生成支持**
@@ -227,6 +228,8 @@ vimax web
 ```
 
 Web UI 地址为 [http://127.0.0.1:4173](http://127.0.0.1:4173/)。每个工作区、每个 ViMax 版本只需安装一次对应的界面依赖。会话和生成文件保存在项目目录中。
+
+如需在 Codex 或 Claude Code 中调用 ViMax，请参阅[本地 MCP 与插件配置](integrations/README.md)。
 
 ### 📥 **Clone and Install**
 We use uv to manage the environment. For uv installation, please refer to the https://docs.astral.sh/uv/getting-started/installation/.

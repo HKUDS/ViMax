@@ -200,6 +200,7 @@ ViMax now also includes an **Agents Loop + TUI** workflow for interactive planni
 
 - ✅ 🖥️ **Web frontend workspace with artifact, storyboard, and render previews**
 - ✅ 🤖 **Agent Loop + TUI interactive workflow**
+- ✅ 🔌 **Codex and Claude Code plugin integration via MCP**
 - ✅ 🎬 **Seedance 2.0 Fast video generator support**
 - ✅ 🖼️ **GPT Image 2 image generator support**
 - ☑️ 🎬 **MiniMax H3 video generator support**
@@ -240,6 +241,8 @@ vimax web
 ```
 
 The Web UI opens at [http://127.0.0.1:4173](http://127.0.0.1:4173/). Install the UI dependencies once per workspace and ViMax version. Sessions and outputs stay in the project directory.
+
+To use ViMax from Codex or Claude Code, see the [local MCP and plugin setup](integrations/README.md).
 
 ### 📥 **Clone and Install**
 We use uv to manage the environment. For uv installation, please refer to the https://docs.astral.sh/uv/getting-started/installation/.

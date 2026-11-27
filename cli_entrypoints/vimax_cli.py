@@ -62,6 +62,8 @@ def main() -> int:
     setup = commands.add_parser("ui-install", help="Install the Node.js dependencies for a client")
     setup.add_argument("client", choices=("tui", "web"))
     commands.add_parser("agent", add_help=False, help="Run the Python agent")
+    mcp = commands.add_parser("mcp", help="Serve ViMax tools over local MCP stdio")
+    mcp.add_argument("--workspace", type=Path, default=None, help="ViMax workspace (defaults to VIMAX_WORKSPACE_ROOT or the current directory)")
     commands.add_parser("tui", add_help=False, help="Run the terminal UI")
     commands.add_parser("web", help="Serve the built Web UI")
     args, extra = parser.parse_known_args()
@@ -76,6 +78,9 @@ def main() -> int:
             install_client(workspace, args.client)
         elif args.command == "agent":
             return subprocess.call([sys.executable, str(APP / "main_agent.py"), *extra])
+        elif args.command == "mcp":
+            workspace = args.workspace or Path(os.environ.get("VIMAX_WORKSPACE_ROOT", "."))
+            return subprocess.call([sys.executable, str(APP / "main_mcp.py")], cwd=workspace.resolve())
         else:
             destination = client_path(workspace, args.command)
             if args.command == "tui" and extra[:1] in (["-h"], ["--help"]):
