@@ -203,7 +203,6 @@ ViMax now also includes an **Agents Loop + TUI** workflow for interactive planni
 - ✅ 🎬 **Seedance 2.0 Fast video generator support**
 - ✅ 🖼️ **GPT Image 2 image generator support**
 - ☑️ 🎬 **MiniMax H3 video generator support**
-- ☑️ 🧩 **Skill-based workflow extensions**
 ---
 
 
@@ -216,6 +215,31 @@ ViMax now also includes an **Agents Loop + TUI** workflow for interactive planni
 ```
 OS: Linux, Windows
 ```
+
+### Install from PyPI
+
+With Python 3.12 or newer, install ViMax and set up a project directory:
+
+```bash
+uv tool install vimax
+mkdir my-vimax-project
+cd my-vimax-project
+vimax init
+```
+
+Set your providers in `configs/agent.local.yaml`, then run `vimax agent` in that directory. With Node.js 18 or newer, you can also set up either UI:
+
+```bash
+vimax ui-install tui
+vimax tui
+```
+
+```bash
+vimax ui-install web
+vimax web
+```
+
+The Web UI opens at [http://127.0.0.1:4173](http://127.0.0.1:4173/). Install the UI dependencies once per workspace and ViMax version. Sessions and outputs stay in the project directory.
 
 ### 📥 **Clone and Install**
 We use uv to manage the environment. For uv installation, please refer to the https://docs.astral.sh/uv/getting-started/installation/.
@@ -254,16 +278,17 @@ video:
   api_key: <YOUR_API_KEY>
 ```
 
-Then, start the TUI from the ViMax root directory:
+Then, install the TUI dependencies and start it from the checkout:
 ```bash
-vimax tui
+npm --prefix ui ci
+./vimax tui
 ```
 
 Start a new session or resume an existing one:
 ```bash
-vimax tui new
-vimax tui resume
-vimax tui resume <session_id>
+./vimax tui new
+./vimax tui resume
+./vimax tui resume <session_id>
 ```
 
 You can also keep `configs/agent.local.yaml` empty and provide the same values through environment variables, such as `VIMAX_LLM_API_KEY`, `VIMAX_IMAGE_API_KEY`, and `VIMAX_VIDEO_API_KEY`.

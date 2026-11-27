@@ -16,7 +16,7 @@ import {
 } from './server-lib.mjs';
 
 const webRoot = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(webRoot, '..');
+const repoRoot = path.resolve(process.env.VIMAX_WORKSPACE_ROOT || path.resolve(webRoot, '..'));
 const isDev = process.argv.includes('--dev');
 const host = process.env.VIMAX_WEB_HOST || '127.0.0.1';
 const port = Number(process.env.VIMAX_WEB_PORT || 4173);
@@ -110,7 +110,7 @@ const server = createServer(async (request, response) => {
     }
     if (url.pathname === '/assets/vimax.png' && request.method === 'GET') {
       response.writeHead(200, {'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600'});
-      createReadStream(path.join(repoRoot, 'assets', 'vimax.png')).pipe(response);
+      createReadStream(process.env.VIMAX_LOGO_PATH || path.join(repoRoot, 'assets', 'vimax.png')).pipe(response);
       return;
     }
     if (vite) {
@@ -149,7 +149,8 @@ async function startAgent({newSession, sessionId, projectName = ''}) {
       ? ['--session', sessionId]
       : [];
   activeSessionId = sessionId;
-  const child = spawn(command, [...args, 'main_agent.py', '--jsonl', '--stdin-repl', ...sessionArgs], {
+  const agentEntry = process.env.VIMAX_AGENT_ENTRY || 'main_agent.py';
+  const child = spawn(command, [...args, agentEntry, '--jsonl', '--stdin-repl', ...sessionArgs], {
     cwd: repoRoot,
     env: process.env,
     stdio: ['pipe', 'pipe', 'pipe'],

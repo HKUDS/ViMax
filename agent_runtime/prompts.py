@@ -96,6 +96,8 @@ class PromptBuilder:
 
     def _read_prompt(self, name: str) -> str:
         path = self.prompt_dir / name
+        if not path.is_file():
+            path = Path(__file__).resolve().parents[1] / "prompts" / name
         return path.read_text(encoding="utf-8") if path.exists() else ""
 
     def _text_stage_complete(self, checklist: dict[str, bool]) -> bool:

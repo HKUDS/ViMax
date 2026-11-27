@@ -12,7 +12,7 @@ import {compactionLabel, compactTargetFromEnv, resolveWorkspacePath, type Worksp
 import type {MappingState, StreamEvent, WorkspaceLine} from './types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(__dirname, '..', '..');
+const repoRoot = path.resolve(process.env.VIMAX_WORKSPACE_ROOT || path.resolve(__dirname, '..', '..'));
 
 const THINKING_FRAMES = ['', '.', '..', '...'];
 
@@ -107,7 +107,7 @@ function useTerminalWidth(stdout: NodeJS.WriteStream): number {
 
 
 function baseAgentArgs(): string[] {
-  return ['main_agent.py', '--jsonl', '--stdin-repl', ...cliOptions.agentArgs];
+  return [process.env.VIMAX_AGENT_ENTRY || 'main_agent.py', '--jsonl', '--stdin-repl', ...cliOptions.agentArgs];
 }
 
 function agentCommand(): {command: string; args: string[]} {

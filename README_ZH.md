@@ -1,7 +1,10 @@
 <div align="center">
-  <img src="./assets/vimax.png"> 
-  <br>
-  <br>
+
+<picture>
+    <img src="assets/vimax.svg" width="130px" style="border: none; box-shadow: none;" alt="ViMax Logo">
+</picture>
+</div>
+<div align="center">
   <h1 align="center">ViMax: Agentic Video Generation</h1>
   <p align="center">
     <a href="https://trendshift.io/repositories/15299" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/15299" alt="HKUDS%2FViMax | Trendshift" width="250" height="55"/></a>
@@ -188,7 +191,6 @@ Web UI 将 Agent 对话、项目产物、分镜预览与渲染进度集中在同
 - ✅ 🎬 **Seedance 2.0 Fast 视频生成支持**
 - ✅ 🖼️ **GPT Image 2 图像生成支持**
 - ☑️ 🎬 **MiniMax H3 视频生成支持**
-- ☑️ 🧩 **可组合 Skills，用于自定义视频工作流**
 ---
 
 
@@ -200,6 +202,31 @@ Web UI 将 Agent 对话、项目产物、分镜预览与渲染进度集中在同
 ```
 OS: Linux, Windows
 ```
+
+### 从 PyPI 安装
+
+需要 Python 3.12 或更高版本。
+
+```bash
+uv tool install vimax
+mkdir my-vimax-project
+cd my-vimax-project
+vimax init
+```
+
+在 `configs/agent.local.yaml` 中填写模型供应商配置，然后在项目目录运行 `vimax agent`。如果已安装 Node.js 18 或更高版本，也可以启动 TUI 或 Web UI。
+
+```bash
+vimax ui-install tui
+vimax tui
+```
+
+```bash
+vimax ui-install web
+vimax web
+```
+
+Web UI 地址为 [http://127.0.0.1:4173](http://127.0.0.1:4173/)。每个工作区、每个 ViMax 版本只需安装一次对应的界面依赖。会话和生成文件保存在项目目录中。
 
 ### 📥 **Clone and Install**
 We use uv to manage the environment. For uv installation, please refer to the https://docs.astral.sh/uv/getting-started/installation/.
@@ -221,14 +248,15 @@ cp configs/agent.example.yaml configs/agent.local.yaml
 
 随后在 `configs/agent.local.yaml` 中配置 LLM、图像和视频供应商，并从 ViMax 根目录启动 TUI。
 ```bash
-vimax tui
+npm --prefix ui ci
+./vimax tui
 ```
 
 Start a new session or resume an existing one:
 ```bash
-vimax tui new
-vimax tui resume
-vimax tui resume <session_id>
+./vimax tui new
+./vimax tui resume
+./vimax tui resume <session_id>
 ```
 
 </details>

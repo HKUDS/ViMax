@@ -116,55 +116,6 @@ wheels = [
 ]
 
 [[package]]
-name = "autolongvideogeneration"
-version = "1.2.0"
-source = { virtual = "." }
-dependencies = [
-    { name = "aiohttp" },
-    { name = "chardet" },
-    { name = "faiss-cpu" },
-    { name = "google-genai" },
-    { name = "langchain" },
-    { name = "langchain-community" },
-    { name = "langchain-openai" },
-    { name = "moviepy" },
-    { name = "openai" },
-    { name = "opencv-python" },
-    { name = "pillow" },
-    { name = "pyyaml" },
-    { name = "requests" },
-    { name = "scenedetect", extra = ["opencv"] },
-    { name = "tenacity" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "aiohttp", specifier = ">=3.12.14" },
-    { name = "chardet", specifier = ">=5.2.0" },
-    { name = "faiss-cpu", specifier = ">=1.12.0" },
-    { name = "google-genai", specifier = ">=1.47.0" },
-    { name = "langchain", specifier = ">=0.3.26" },
-    { name = "langchain-community", specifier = ">=0.3.27" },
-    { name = "langchain-openai", specifier = ">=0.3.27" },
-    { name = "moviepy", specifier = ">=2.2.1" },
-    { name = "openai", specifier = ">=1.95.0" },
-    { name = "opencv-python" },
-    { name = "pillow", specifier = ">=11.3.0" },
-    { name = "pyyaml", specifier = ">=6.0.2" },
-    { name = "requests", specifier = ">=2.32.4" },
-    { name = "scenedetect", extras = ["opencv"], specifier = ">=0.6.7.1" },
-    { name = "tenacity", specifier = ">=9.1.2" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8" }]
-
-[[package]]
 name = "cachetools"
 version = "5.5.2"
 source = { registry = "https://pypi.org/simple" }
@@ -1579,6 +1530,55 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/25/f4/a636806c98401a1108f2456e9cc3fa39a618145bfb1d0860c57203159cfe/uuid_utils-0.16.0-cp314-cp314t-win_amd64.whl", hash = "sha256:aa50261a83991dbb570a00573741455bd8f3249444f7329e5bdcd494799d1504", size = 174813, upload-time = "2026-05-19T07:45:59.579Z" },
     { url = "https://files.pythonhosted.org/packages/75/12/3823742459d87a100deb24bb6b41692aa961b267abd130fa7739cdf7d409/uuid_utils-0.16.0-cp314-cp314t-win_arm64.whl", hash = "sha256:22a17e93a371d850ffce8fcdbacc2239f890efe73aa3262b6170c1febc08afe1", size = 171733, upload-time = "2026-05-19T07:45:29.283Z" },
 ]
+
+[[package]]
+name = "vimax"
+version = "1.2.0"
+source = { editable = "." }
+dependencies = [
+    { name = "aiohttp" },
+    { name = "chardet" },
+    { name = "faiss-cpu" },
+    { name = "google-genai" },
+    { name = "langchain" },
+    { name = "langchain-community" },
+    { name = "langchain-openai" },
+    { name = "moviepy" },
+    { name = "openai" },
+    { name = "opencv-python" },
+    { name = "pillow" },
+    { name = "pyyaml" },
+    { name = "requests" },
+    { name = "scenedetect", extra = ["opencv"] },
+    { name = "tenacity" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aiohttp", specifier = ">=3.12.14" },
+    { name = "chardet", specifier = ">=5.2.0" },
+    { name = "faiss-cpu", specifier = ">=1.12.0" },
+    { name = "google-genai", specifier = ">=1.47.0" },
+    { name = "langchain", specifier = ">=0.3.26,<1" },
+    { name = "langchain-community", specifier = ">=0.3.27,<0.4" },
+    { name = "langchain-openai", specifier = ">=0.3.27,<0.4" },
+    { name = "moviepy", specifier = ">=2.2.1" },
+    { name = "openai", specifier = ">=1.95.0,<2" },
+    { name = "opencv-python" },
+    { name = "pillow", specifier = ">=11.3.0" },
+    { name = "pyyaml", specifier = ">=6.0.2" },
+    { name = "requests", specifier = ">=2.32.4" },
+    { name = "scenedetect", extras = ["opencv"], specifier = ">=0.6.7.1,<0.7" },
+    { name = "tenacity", specifier = ">=9.1.2" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=8" }]
 
 [[package]]
 name = "websockets"
