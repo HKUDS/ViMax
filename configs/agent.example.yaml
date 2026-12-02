@@ -1,5 +1,11 @@
 # ViMax agent runtime local configuration template.
 # Keep real keys out of commits. Prefer environment variables for shared or CI usage.
+#
+# The image and video adapter is chosen from base_url. For fal.ai use
+# base_url: https://queue.fal.run with, for example,
+#   image model: fal-ai/nano-banana-pro/edit
+#   video model: fal-ai/veo3.1/image-to-video
+# and a fal API key (https://fal.ai/dashboard/keys) in both api_key fields.
 
 llm:
   model_provider: openai

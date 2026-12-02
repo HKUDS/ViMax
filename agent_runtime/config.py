@@ -126,6 +126,8 @@ def api_provider_from_base_url(base_url: str) -> str:
         return "openrouter"
     if "yunwu.ai" in normalized:
         return "yunwu"
+    if "fal.ai" in normalized or "fal.run" in normalized:
+        return "fal"
     return ""
 
 
