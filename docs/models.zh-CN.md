@@ -1,0 +1,63 @@
+# 模型配置
+
+[English](models.md) · [快速开始](../README_ZH.md#quick-start)
+
+Agent、TUI 和 Web UI 从当前工作区读取 `configs/agent.local.yaml`。在工作区运行 `vimax init` 即可创建该文件；从源码运行时也可以复制[配置模板](../configs/agent.example.yaml)。修改后重新启动 Agent 或 Web UI。
+
+## 配置工作区
+
+下面的例子用云雾（Yunwu）进行叙事规划和关键帧生成，用 OpenRouter 生成视频。H3 Max 需要包含该适配器的 ViMax 版本；如果安装的是 PyPI v1.2.0，请从 GitHub 源码运行。
+
+```yaml
+llm:
+  model_provider: openai
+  model: gpt-5.5
+  base_url: https://yunwu.ai/v1
+
+image:
+  model: gemini-3.1-flash-image-preview
+  base_url: https://yunwu.ai
+
+video:
+  model: minimax/hailuo-3-max
+  base_url: https://openrouter.ai/api/v1
+
+image_selection:
+  num_candidates: 2
+```
+
+把 `VIMAX_LLM_API_KEY` 和 `VIMAX_IMAGE_API_KEY` 设为云雾密钥，`VIMAX_VIDEO_API_KEY` 设为 OpenRouter 密钥。也可以在私有 YAML 文件的各个区块内分别填写 `api_key`。环境变量优先于 YAML；混用供应商时请分别指定三个密钥，避免图像或视频请求沿用其他供应商的密钥。
+
+聊天模型用于叙事规划；生成多张候选关键帧时，也负责看图筛选，此时需要支持视觉输入的模型。`image_selection.num_candidates` 默认为 `2`，设为 `1` 可跳过筛选，也可以用环境变量 `VIMAX_IMAGE_NUM_CANDIDATES` 覆盖。
+
+## 切换生图或视频模型
+
+在表中对应的区块同时修改 `model` 和 `base_url`，并使用该供应商的密钥。Agent 会根据接口地址选择适配器。
+
+| 配置区块 | 模型 | 模型 ID | 接口地址 |
+| --- | --- | --- | --- |
+| `image` | GPT Image 2 | `openai/gpt-image-2` | `https://openrouter.ai/api/v1` |
+| `image` | Gemini Flash Image | `gemini-3.1-flash-image-preview` | `https://yunwu.ai` |
+| `video` | H3 Max | `minimax/hailuo-3-max` | `https://openrouter.ai/api/v1` |
+| `video` | Seedance 2.0 Fast | `bytedance/seedance-2.0-fast` | `https://openrouter.ai/api/v1` |
+| `video` | Veo 3.1 Lite | `google/veo-3.1-lite` | `https://openrouter.ai/api/v1` |
+| `video` | Veo 3.1 Fast | `veo3.1-fast` | `https://yunwu.ai` |
+
+如需临时切换，可在启动前设置 `VIMAX_IMAGE_MODEL` 和 `VIMAX_IMAGE_BASE_URL`，或者 `VIMAX_VIDEO_MODEL` 和 `VIMAX_VIDEO_BASE_URL`。
+
+### H3 Max 视频参数
+
+[H3 Max](https://openrouter.ai/minimax/hailuo-3-max) 支持纯文本、首帧或首尾帧输入，输出无声视频。ViMax 默认生成 8 秒、768p 的片段。时长可设为 5 至 15 的整数秒，分辨率可选 `480p` 或 `768p`。例如，生成 5 秒、480p 的片段：
+
+```bash
+export VIMAX_OPENROUTER_VIDEO_DURATION=5
+export VIMAX_OPENROUTER_VIDEO_RESOLUTION=480p
+```
+
+这些环境变量也会影响其他 OpenRouter 视频模型。切换模型时，取消设置即可恢复该模型的默认值。
+
+## Novel2Video 与独立管线
+
+Novel2Video 还需要填写[模板](../configs/agent.example.yaml)中的 `embedding` 和 `reranker`。前者使用兼容 OpenAI 的向量接口（`embedding.model_provider: openai`），后者的接口地址拼接 `/rerank` 后应能接收重排请求。密钥可通过 `VIMAX_EMBEDDING_API_KEY` 和 `VIMAX_RERANKER_API_KEY` 提供，也可填写在各自的 YAML 区块中。
+
+直接运行管线脚本时，使用的是 [idea2video.yaml](../configs/idea2video.yaml) 或 [script2video.yaml](../configs/script2video.yaml)，而不是 Agent 配置。请在对应文件中设置 `chat_model`、`image_generator` 和 `video_generator`。

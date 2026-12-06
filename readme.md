@@ -32,26 +32,15 @@
 
 </div>
 
----
+## Why ViMax?
 
-### 🚨 Current Video Generation Limitations:
-- ❌ **Limited to Short Clips** - Most AI tools generate only seconds of footage. <br>
-- ❌ **Consistency Chaos** - Characters and scenes change unpredictably across frames. <br>
-- ❌ **Visual-Only Focus** - Missing scripts, audio, narrative structure, and storytelling depth. <br>
+ViMax turns an idea (Idea2Video), a screenplay (Script2Video), or a novel (Novel2Video) into a multi-shot video. It plans the story and storyboard first, then carries character references and keyframes across cuts so people and places stay recognizable. Independent shots can render in parallel before ViMax assembles the final sequence. With the [ViMax plugin](integrations/README.md), your own agent can draft a script with ViMax, review the storyboard with you, and render once you approve.
 
-### 💡 ViMax Solution:
-🎬 **Director**, **Screenwriter**, **Producer**, and **Video Generator** **All-in-One**! We're exploring a future where AI becomes a complete creative powerhouse. 💡 Simply input your concept. ViMax autonomously handles the rest. It orchestrates scriptwriting, storyboarding, character creation, and final video generation—all end-to-end. 🚀
+[Web UI](#web-ui) · [Quick start](#quick-start)
 
 https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
-
-
-</div>
-
----
-
-
-### 📰 **News**
+## News
 
 - **2026-12-06** 🎬 Added **MiniMax H3 Max** for text-to-video and image-to-video generation, with optional first and last keyframes.
 - **2026-07-20** 🚀 **ViMax v1.2.0** introduces the Web UI with named projects, Agent Loop conversations, artifact and storyboard previews, render checkpoints, file uploads, provider settings, and dark mode.
@@ -63,37 +52,10 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 - **2026-06-01** 🎬 Google Omni video generator support added.
 - **2026-03-23** ⚡ MiniMax chat model provider support added.
 
----
-
-
-
-## 📑 Table of Contents
-
-- [✨ Key Features](#key-features)
-- [🔮 Demos](#Video-Demos-Generated-from-Scratch)
-- [🚀 Quick Start](#quick-start)
-
----
-## ✨ Key Features
-
-ViMax is an agentic video creation framework that connects narrative planning, visual consistency, image generation, video generation, and final assembly in one extensible workflow.
-
-- **Idea2Video** — turn a short concept into structured stories, characters, scripts, storyboards, shots, and a finished video.
-- **Script2Video** — convert an explicit screenplay into controllable multi-scene, multi-shot video while preserving its creative intent.
-- **Novel2Video** — adapt long-form fiction into episodic visual narratives with narrative compression, character tracking, and scene planning.
-- **AutoCameo** — place a person or pet from a reference photo into generated stories while maintaining a consistent appearance.
-- **Agent Loop and TUI** — discuss ideas, revise plans, resume sessions, review text artifacts, and control rendering from one interactive workspace.
-- **Web UI** — manage named projects, work with the ViMax Agent, upload source files, inspect artifacts and storyboard progress, preview renders, and configure providers from the browser.
-- **Consistent production pipeline** — coordinate references, first frames, camera continuity, and final assembly end to end.
-- **Parallelized generation** — generate compatible shots and media assets concurrently to accelerate multi-shot video production.
-
----
-
-## 🔮Video Demos Generated from Scratch
+## Video demos
 
 <table>
 <tr>
-
 <td align="center" width="33%">
   <video src="https://github.com/user-attachments/assets/c2fb27b0-218c-4976-b3d6-2abf8ea06be7" controls width="100%"></video>
 </td>
@@ -115,7 +77,6 @@ ViMax is an agentic video creation framework that connects narrative planning, v
   <video src="https://github.com/user-attachments/assets/2624a3f0-9f66-4fa4-b527-45c0ea0353fc" controls width="100%"></video>
 </td>
 </tr>
-
 <tr>
 <td align="center" width="33%">
   <video src="https://github.com/user-attachments/assets/5dbb80f7-aff0-4211-940c-a898f91fb80c" controls width="100%"></video>
@@ -127,97 +88,19 @@ ViMax is an agentic video creation framework that connects narrative planning, v
   <video src="https://github.com/user-attachments/assets/85919b59-80f0-461a-af7e-a93d3fb412fc" controls width="100%"></video>
 </td>
 </tr>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 </table>
 
----
-
-### 🖥️ **ViMax Web UI**
+## Web UI
 
 <div align="center">
   <img src="assets/vimax-web-ui.png" width="100%" alt="ViMax Web UI workspace">
 </div>
 
-The Web UI brings agent conversation, project artifacts, storyboard previews, and render progress into one visual workspace.
+Chat with ViMax, inspect project artifacts, browse storyboards shot by shot, and track rendering in the browser.
 
----
+## Quick start
 
-### 🎯 **End-to-End Video Creation Engine**
-
-**The Challenges**:
-
-- 🌅 **Reference Images**: Time-consuming acquisition, organization, and alignment of reference frames that accurately capture characters, objects, positions, and environments.
-
-- 🫠 **Consistency Check**: Sometimes, the image generator may generate unusable images even if it is given the correct characters, position, environment reference image and prompts.
-
-- 📄 **Scripts Generation**: Professional and high-quality videos need to have rich information density and structured design.
-
-- 📝 **Storyboard Design**: Converting stories into visual narratives requires expertise in cinematography, scene composition, and visual storytelling that most creators lack.
-
-- 🎬 **Shot Design**: Creating coherent camera sequences with proper angles, transitions, and pacing while maintaining narrative flow across complex scenes.
-
-- 🎨 **Development Delays**: Ensuring character appearances, environments, and artistic style remain consistent across hundreds of shots in long-form content.
-
-- ⏱️ **Production Efficiency**: Traditional video creation involves multiple specialists and lengthy workflows, creating barriers for independent creators and rapid prototyping.
-
-- 🎥 **Scaling AI Generated Video**: AI-generated videos are usually only a few seconds long, high-quality long videos at the minute or even hour level require complex cross-scene continuity and multi-storyboards design and processing capabilities.
-
-
-**ViMAX**: eliminates these production bottlenecks by automating the entire video creation pipeline from narrative input to final video output.
-
----
-
-
-### 🔥 **Why ViMax?**
-
-| 🧠 **Effortless Production** | 🚀 **Complete Creative Freedom** | 🔊 **Audio and Video Binding** | 🎨 **Professional Quality** | 🤩 **Interactive Video** 
-|:---:|:---:|:---:|:---:|:---:|
-| One-Prompt to Finished Video | From Any Narrative to Reality | Synchronized Storytelling | Movie-Grade Output | Make Your Own Cameo Video
-| Skip the technical complexity—just describe your vision and let ViMax handle script generation, storyboarding, shot design, reference management, and consistency validation | No creative limits—whether it's a trailer, short story, novel chapter, or original concept, ViMax intelligently structures narratives and designs cinematography to bring any idea to life | Seamlessly integrate character voice, and sound effects with visual content to create immersive experiences where audio and video work in perfect harmony | Automated quality control ensures character consistency, proper scene composition, and professional visual standards across every frame of your video | Interact in your own short stories by uploading your photo—ViMax intelligently integrates you as a character with consistent appearance and natural interactions throughout the entire video
-
-ViMax now also includes an **Agents Loop + TUI** workflow for interactive planning, revision, rendering control, session reuse, and context compaction while preserving the original direct pipeline entrypoints.
-
-
----
-
-### ☄️ **Roadmap**
-
-- ✅ 🖥️ **Web frontend workspace with artifact, storyboard, and render previews**
-- ✅ 🤖 **Agent Loop + TUI interactive workflow**
-- ✅ 🔌 **Codex and Claude Code plugin integration via MCP**
----
-
-
-
-
-## 🚀Quick Start
-
-### 🖥️ **Environment**
-
-```
-OS: Linux, Windows
-```
-
-### Install from PyPI
-
-With Python 3.12 or newer, install ViMax and set up a project directory:
+Install ViMax from PyPI with [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.12 or newer (Linux or Windows):
 
 ```bash
 uv tool install vimax
@@ -226,172 +109,88 @@ cd my-vimax-project
 vimax init
 ```
 
-Set your providers in `configs/agent.local.yaml`, then run `vimax agent` in that directory. With Node.js 18 or newer, you can also set up either UI:
+Follow the [model configuration guide](docs/models.md) to set up `configs/agent.local.yaml`, then run `vimax agent` in the project directory. Sessions and generated files stay in that directory.
+
+For Codex or Claude Code, see the [MCP and plugin setup guide](integrations/README.md).
+
+<details>
+<summary>Model configuration and keyframe selection</summary>
+
+See the [configuration template](configs/agent.example.yaml) for all fields. To keep keys outside the file, set `VIMAX_LLM_API_KEY`, `VIMAX_IMAGE_API_KEY`, and `VIMAX_VIDEO_API_KEY`.
+
+By default, ViMax generates two candidate images per keyframe in parallel and uses a vision-capable chat model to select one. Set `num_candidates` to `1` for one image per keyframe without selection.
+
+```yaml
+image_selection:
+  num_candidates: 2
+```
+
+</details>
+
+<details>
+<summary>Use the terminal or browser interface</summary>
+
+Both interfaces share the project's configuration and sessions. With Node.js 18 or newer, install the interface you want once per workspace and ViMax version.
+
+**Terminal**
 
 ```bash
 vimax ui-install tui
 vimax tui
 ```
 
+Use `vimax tui new` to start another session, or `vimax tui resume <session_id>` to reopen one.
+
+**Browser**
+
 ```bash
 vimax ui-install web
 vimax web
 ```
 
-The Web UI opens at [http://127.0.0.1:4173](http://127.0.0.1:4173/). Install the UI dependencies once per workspace and ViMax version. Sessions and outputs stay in the project directory.
-
-To use ViMax from Codex or Claude Code, see the [local MCP and plugin setup](integrations/README.md).
-
-### 📥 **Clone and Install**
-We use uv to manage the environment. For uv installation, please refer to the https://docs.astral.sh/uv/getting-started/installation/.
-```bash
-git clone https://github.com/HKUDS/ViMax.git
-cd ViMax
-uv sync
-```
-
-
-<details>
-<summary><strong>Agent TUI</strong></summary>
-
-ViMax also provides a minimal TUI for interactive agent-based video creation. Create a private local configuration from the tracked example first:
-
-```bash
-cp configs/agent.example.yaml configs/agent.local.yaml
-```
-
-Then configure the model and API key information in `configs/agent.local.yaml`, including the LLM, image generator, and video generator, as shown below.
-```yaml
-llm:
-  model_provider: openai
-  model: <YOUR_LLM_MODEL>
-  base_url: <YOUR_LLM_BASE_URL>
-  api_key: <YOUR_API_KEY>
-
-image:
-  model: <YOUR_IMAGE_MODEL>
-  base_url: <YOUR_IMAGE_BASE_URL>
-  api_key: <YOUR_API_KEY>
-
-video:
-  model: <YOUR_VIDEO_MODEL>
-  base_url: <YOUR_VIDEO_BASE_URL>
-  api_key: <YOUR_API_KEY>
-```
-
-Then, install the TUI dependencies and start it from the checkout:
-```bash
-npm --prefix ui ci
-./vimax tui
-```
-
-Start a new session or resume an existing one:
-```bash
-./vimax tui new
-./vimax tui resume
-./vimax tui resume <session_id>
-```
-
-You can also keep `configs/agent.local.yaml` empty and provide the same values through environment variables, such as `VIMAX_LLM_API_KEY`, `VIMAX_IMAGE_API_KEY`, and `VIMAX_VIDEO_API_KEY`.
-
-For [MiniMax H3 Max](https://openrouter.ai/minimax/hailuo-3-max), set `video.model` to `minimax/hailuo-3-max`, `video.base_url` to `https://openrouter.ai/api/v1`, and supply your OpenRouter key via `VIMAX_VIDEO_API_KEY`. It generates silent clips from text or from a prompt with keyframes. ViMax defaults to 8 seconds at 768p for this model; set `VIMAX_OPENROUTER_VIDEO_DURATION` (5–15 whole seconds) or `VIMAX_OPENROUTER_VIDEO_RESOLUTION` (`480p` or `768p`) to override.
-
-</details>
-
-<details>
-<summary><strong>Web UI</strong></summary>
-
-The Web UI uses the same ViMax agent runtime, sessions, tools, and private `configs/agent.local.yaml` configuration as the TUI. Node.js 18 or newer is required.
-
-From the `ViMax` repository root, install the frontend dependencies once and start the local server:
-
-```bash
-cd web
-npm install
-npm run dev
-```
-
-Open [http://127.0.0.1:4173](http://127.0.0.1:4173) in your browser. The Web UI supports named projects, agent conversations, slash commands, artifact and render inspection, storyboard previews, file uploads, and provider settings.
-
-The server binds to `127.0.0.1` by default. When ViMax runs on a remote machine, forward the port from your local computer:
+Open [127.0.0.1:4173](http://127.0.0.1:4173/). The server listens on the loopback interface by default. To access a remote workspace, run this on your local computer:
 
 ```bash
 ssh -N -L 4173:127.0.0.1:4173 <user>@<server>
 ```
 
-Use `VIMAX_WEB_PORT` when another local port is required:
-
-```bash
-VIMAX_WEB_PORT=4174 npm run dev
-```
+Set `VIMAX_WEB_PORT` to change the server port.
 
 </details>
 
 <details>
-<summary><strong>Usage</strong></summary>
+<summary>Run from source or use a pipeline directly</summary>
 
-**Image Selection**
-
-ViMax generates 2 keyframe candidates in parallel and selects one using your vision-capable chat model. This can improve visual quality and consistency, at a higher API cost. Set in your YAML config:
-
-```yaml
-image_selection:
-  num_candidates: 2 # Set to 1 to disable selection.
-```
-
-main_idea2video.py is used to convert your ideas into videos.
-You need to configure the model and API key information in the configs/idea2video.yaml file, including three parts—the chat model, the image generator, and the video generator, as shown below
-```yaml
-chat_model:
-  init_args:
-    model: google/gemini-2.5-flash-lite-preview-09-2025
-    model_provider: openai
-    api_key: <YOUR_API_KEY>
-    base_url: https://openrouter.ai/api/v1
-
-image_generator:
-  class_path: tools.ImageGeneratorNanobananaGoogleAPI
-  init_args:
-    api_key: <YOUR_API_KEY>
-
-video_generator:
-  class_path: tools.VideoGeneratorVeoGoogleAPI
-  init_args:
-    api_key: <YOUR_API_KEY>
-
-working_dir: .working_dir/idea2video
-```
-
-Then, provide a simple yet thoughtful idea and the corresponding creative requirements in main_idea2video.py.
 ```bash
-idea = \
-"""
-If a cat and a dog are best friends, what would happen when they meet a new cat?
-"""
-user_requirement = \
-"""
-For children, do not exceed 3 scenes.
-"""
-style = "Cartoon"
+git clone https://github.com/HKUDS/ViMax.git
+cd ViMax
+uv sync
+cp -n configs/agent.example.yaml configs/agent.local.yaml
 ```
 
-main_script2video.py generates a video based on a specific script.
-You similarly need to set up the API configuration in configs/script2video.yaml file. Then, provide a scene script and the corresponding creative requirements in main_script2video.py, as shown below.
-```python
-script = \
-"""
-EXT. SCHOOL GYM - DAY
-A group of students are practicing basketball in the gym. The gym is large and open, with a basketball hoop at one end and a large crowd of spectators at the other end. John (18, male, tall, athletic) is the star player, and he is practicing his dribble and shot. Jane (17, female, short, athletic) is the assistant coach, and she is helping John with his practice. The other students are watching the practice and cheering for John.
-John: (dribbling the ball) I'm going to score a basket!
-Jane: (smiling) Good job, John!
-John: (shooting the ball) Yes!
-...
-"""
-user_requirement = \
-"""
-Fast-paced with no more than 20 shots.
-"""
-style = "Animate Style"
-```
+After configuring your providers, run `uv run python main_agent.py`. For the TUI, run `npm --prefix ui ci` then `./vimax tui`; for the Web UI, run `npm --prefix web ci` then `./vimax web`.
+
+To run a pipeline without an agent session, configure its providers in the matching YAML file and edit the input, `user_requirement`, and `style` in the entry script:
+
+| Pipeline | Input | Configuration | Run |
+| --- | --- | --- | --- |
+| Idea2Video | `idea` | [idea2video.yaml](configs/idea2video.yaml) | `uv run python main_idea2video.py` |
+| Script2Video | `script` | [script2video.yaml](configs/script2video.yaml) | `uv run python main_script2video.py` |
 
 </details>
+
+## Citation
+
+If you find ViMax helpful, please consider citing our [technical report](https://arxiv.org/abs/2606.07649):
+
+```bibtex
+@misc{huang2026vimaxagenticvideogeneration,
+  title         = {{ViMax}: Agentic Video Generation},
+  author        = {Lingxuan Huang and Sizhe He and Hengji Zhou and Liqiang Nie and Lianghao Xia and Chao Huang},
+  year          = {2026},
+  eprint        = {2606.07649},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CV},
+  url           = {https://arxiv.org/abs/2606.07649}
+}
+```

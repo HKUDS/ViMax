@@ -33,54 +33,24 @@
 
 </div>
 
----
+## 为什么选择 ViMax？
 
-<div align="center">
+ViMax 把创意（Idea2Video）、剧本（Script2Video）或小说（Novel2Video）制成多镜头视频。它先规划故事和分镜，再在镜头间复用角色参考图和关键帧，让人物和场景在切换镜头后依然连贯。互不依赖的镜头可并行生成，最后按分镜顺序合成成片。通过 [ViMax 插件](integrations/README.md)，你自己的 Agent 可以和 ViMax 一起打磨剧本、查看分镜，等你确认后再开始渲染。
 
-
+[Web UI](#web-ui) · [快速开始](#quick-start)
 
 https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
-
-
-
-</div>
-
----
-
-### 📰 **动态**
+## 动态
 
 - **2026-12-06** 🎬 新增 **MiniMax H3 Max** 视频模型，支持文生视频和图生视频，可指定首尾关键帧。
 - **2026-07-20** 🚀 **ViMax v1.2.0** 发布 Web UI，支持命名项目、Agent Loop 对话、产物与分镜预览、渲染检查点、文件上传、供应商设置和深色模式。
 - **2026-07-17** 🎬 新增 OpenRouter GPT Image 2 图像生成与 Seedance 2.0 Fast 视频生成支持。
 
----
+## 视频演示
 
-
-## 📑 目录
-
-- [✨ 核心特性](#核心特性)
-- [🔮 演示示例](#演示示例)
-- [🚀 快速开始](#quick-start)
-
----
-## ✨ 核心特性
-
-ViMax 是一个智能体驱动的视频创作框架，在统一且可扩展的工作流中串联叙事规划、视觉一致性、图像生成、视频生成与成片组装。
-
-- **Idea2Video** — 将简短创意扩展为结构化故事、角色、剧本、分镜、镜头设计与最终视频。
-- **Script2Video** — 将明确剧本转化为可控的多场景、多镜头视频，同时保留原有创作意图。
-- **Novel2Video** — 通过叙事压缩、角色追踪与场景规划，将长篇小说改编为分集视觉内容。
-- **AutoCameo** — 根据参考照片将人物或宠物融入生成故事，并保持外观一致性。
-- **Agent Loop 与 TUI** — 在统一交互工作区中讨论创意、修改规划、恢复 session、检查文本产物并控制渲染。
-- **Web UI** — 在浏览器中管理命名项目、与 ViMax Agent 协作、上传源文件、查看产物和分镜进度、预览渲染并配置供应商。
-- **一致性制作流程** — 端到端协调参考图、首帧、机位连续性与最终组装。
-- **并行加速生成** — 并发生成可并行处理的镜头与媒体资产，缩短多镜头视频制作时间。
-
----
 <table>
 <tr>
-
 <td align="center" width="33%">
   <video src="https://github.com/user-attachments/assets/c2fb27b0-218c-4976-b3d6-2abf8ea06be7" controls width="100%"></video>
 </td>
@@ -102,7 +72,6 @@ ViMax 是一个智能体驱动的视频创作框架，在统一且可扩展的�
   <video src="https://github.com/user-attachments/assets/2624a3f0-9f66-4fa4-b527-45c0ea0353fc" controls width="100%"></video>
 </td>
 </tr>
-
 <tr>
 <td align="center" width="33%">
   <video src="https://github.com/user-attachments/assets/5dbb80f7-aff0-4211-940c-a898f91fb80c" controls width="100%"></video>
@@ -114,97 +83,21 @@ ViMax 是一个智能体驱动的视频创作框架，在统一且可扩展的�
   <video src="https://github.com/user-attachments/assets/85919b59-80f0-461a-af7e-a93d3fb412fc" controls width="100%"></video>
 </td>
 </tr>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 </table>
 
-
-
----
-
-### 🖥️ **ViMax Web UI**
+## Web UI
 
 <div align="center">
   <img src="assets/vimax-web-ui.png" width="100%" alt="ViMax Web UI 工作区">
 </div>
 
-Web UI 将 Agent 对话、项目产物、分镜预览与渲染进度集中在同一个可视化工作区中。
+在浏览器中与 ViMax 对话，查看项目产物、逐镜预览分镜并跟踪渲染进度。
 
----
+<a name="quick-start"></a>
 
-### 🎯 **端到端视频创作引擎**
+## 快速开始
 
-**面临的挑战**：
-
-- 🌅 **参考图像**：获取、整理并精准对齐能准确表达角色、物体、位置与环境的参考帧，耗时费力。
-
-- 🫠 **一致性校验**：即使提供了正确的角色、位置、环境参考图与提示词，图像生成器有时仍会产出不可用图像。
-
-- 📄 **剧本生成**：专业高质量视频需要高信息密度与结构化设计。
-
-- 📝 **分镜设计**：将故事转化为视觉叙事，需要摄影、构图与视觉叙事的专业知识，而大多数创作者并不具备。
-
-- 🎬 **镜头设计**：在复杂场景中保持叙事连贯性的同时，设计合理的镜头角度、转场与节奏。
-
-- 🎨 **风格一致性**：在长视频中确保数百个镜头的角色外观、环境与艺术风格保持一致。
-
-- ⏱️ **制作效率**：传统视频制作依赖多个专业人员与冗长流程，阻碍了独立创作者与快速原型开发。
-
-- 🎥 **AI视频扩展性**：AI生成视频通常仅几秒，而分钟级甚至小时级的高质量长视频需要复杂的跨场景连续性与多分镜协同处理能力。
-
-**ViMAX**：通过自动化从叙事输入到最终视频输出的完整流程，彻底消除上述制作瓶颈。
-
----
-
-
-### 🔥 **为什么选择 ViMax？**
-
-| 🧠 **一键生成** | 🚀 **完全创作自由** | 🔊 **音画同步** | 🎨 **专业品质** | 🤩 **互动视频** 
-|:---:|:---:|:---:|:---:|:---:|
-| 一句话生成完整视频 | 任何叙事皆可成真 | 音画完美融合 | 电影级输出 | 生成你的专属客串视频
-| 无需技术细节——只需描述你的创意，ViMax 自动完成剧本生成、分镜设计、镜头规划、参考管理与一致性验证 | 创意无边界——无论是预告片、短篇故事、小说章节还是原创概念，ViMax 都能智能构建叙事并设计镜头语言，将任何想法变为现实 | 无缝融合角色语音与音效，打造沉浸式视听体验 | 自动质量控制确保角色一致性、场景构图合理、每帧画面均达专业水准 | 上传你的照片即可在自己的故事中互动出演——ViMax 智能将你作为角色融入视频，保持外观一致并实现自然交互
-
-
-
----
-
-### ☄️ **路线图**
-
-- ✅ 🖥️ **支持产物、分镜与渲染预览的 Web 前端工作区**
-- ✅ 🤖 **Agent Loop + TUI 交互式工作流**
-- ✅ 🔌 **Codex 和 Claude Code 插件集成（MCP）**
----
-
-
-
-## 🚀Quick Start
-
-### 🖥️ **Environment**
-
-```
-OS: Linux, Windows
-```
-
-### 从 PyPI 安装
-
-需要 Python 3.12 或更高版本。
+使用 [uv](https://docs.astral.sh/uv/getting-started/installation/) 从 PyPI 安装 ViMax。需要 Python 3.12 或更高版本，支持 Linux 和 Windows。
 
 ```bash
 uv tool install vimax
@@ -213,153 +106,88 @@ cd my-vimax-project
 vimax init
 ```
 
-在 `configs/agent.local.yaml` 中填写模型供应商配置，然后在项目目录运行 `vimax agent`。如果已安装 Node.js 18 或更高版本，也可以启动 TUI 或 Web UI。
+按[模型配置指南](docs/models.zh-CN.md)填写 `configs/agent.local.yaml`，然后在项目目录运行 `vimax agent`。会话和生成文件都保存在该目录中。
+
+如需在 Codex 或 Claude Code 中使用 ViMax，请参阅 [MCP 与插件配置指南](integrations/README.md)。
+
+<details>
+<summary>模型配置与关键帧筛选</summary>
+
+完整字段见[配置模板](configs/agent.example.yaml)。不想把密钥写进文件时，可设置环境变量 `VIMAX_LLM_API_KEY`、`VIMAX_IMAGE_API_KEY` 和 `VIMAX_VIDEO_API_KEY`。
+
+默认情况下，ViMax 为每个关键帧并行生成两张候选图，由支持视觉输入的聊天模型选出一张。将 `num_candidates` 设为 `1` 即可只生成一张，跳过筛选。
+
+```yaml
+image_selection:
+  num_candidates: 2
+```
+
+</details>
+
+<details>
+<summary>使用终端或浏览器界面</summary>
+
+两种界面共用项目配置和会话。安装 Node.js 18 或更高版本后，选择需要的界面即可；每个工作区、每个 ViMax 版本只需安装一次界面依赖。
+
+**终端**
 
 ```bash
 vimax ui-install tui
 vimax tui
 ```
 
+运行 `vimax tui new` 新建会话，或用 `vimax tui resume <session_id>` 恢复指定会话。
+
+**浏览器**
+
 ```bash
 vimax ui-install web
 vimax web
 ```
 
-Web UI 地址为 [http://127.0.0.1:4173](http://127.0.0.1:4173/)。每个工作区、每个 ViMax 版本只需安装一次对应的界面依赖。会话和生成文件保存在项目目录中。
-
-如需在 Codex 或 Claude Code 中调用 ViMax，请参阅[本地 MCP 与插件配置](integrations/README.md)。
-
-### 📥 **Clone and Install**
-We use uv to manage the environment. For uv installation, please refer to the https://docs.astral.sh/uv/getting-started/installation/.
-```bash
-git clone https://github.com/HKUDS/ViMax.git
-cd ViMax
-uv sync
-```
-
-
-<details>
-<summary><strong>Agent TUI / Agents Loop</strong></summary>
-
-ViMax 还提供用于交互式 Agent 视频创作的最小 TUI。先从受 Git 跟踪的示例创建私有本地配置：
-
-```bash
-cp configs/agent.example.yaml configs/agent.local.yaml
-```
-
-随后在 `configs/agent.local.yaml` 中配置 LLM、图像和视频供应商，并从 ViMax 根目录启动 TUI。
-```bash
-npm --prefix ui ci
-./vimax tui
-```
-
-Start a new session or resume an existing one:
-```bash
-./vimax tui new
-./vimax tui resume
-./vimax tui resume <session_id>
-```
-
-使用 [MiniMax H3 Max](https://openrouter.ai/minimax/hailuo-3-max) 时，将 `video.model` 设为 `minimax/hailuo-3-max`，`video.base_url` 设为 `https://openrouter.ai/api/v1`，并通过 `VIMAX_VIDEO_API_KEY` 提供 OpenRouter 密钥。该模型可根据文本或带关键帧的提示生成无声视频。ViMax 对该模型默认生成 8 秒、768p 的片段；可通过 `VIMAX_OPENROUTER_VIDEO_DURATION`（5 至 15 的整数秒）和 `VIMAX_OPENROUTER_VIDEO_RESOLUTION`（`480p` 或 `768p`）调整。
-
-</details>
-
-<details>
-<summary><strong>Web UI</strong></summary>
-
-Web UI 与 TUI 共用同一套 ViMax agent runtime、session、tools 和私有的 `configs/agent.local.yaml` 配置。运行 Web UI 需要 Node.js 18 或更高版本。
-
-在 `ViMax` 仓库根目录中，首次使用时安装前端依赖，然后启动本地服务：
-
-```bash
-cd web
-npm install
-npm run dev
-```
-
-在浏览器中打开 [http://127.0.0.1:4173](http://127.0.0.1:4173)。Web UI 支持命名项目、Agent 对话、斜杠命令、产物与渲染查看、分镜预览、文件上传和供应商设置。
-
-服务默认只监听 `127.0.0.1`。如果 ViMax 运行在远程服务器上，请在本地电脑建立 SSH 端口转发：
+打开 [127.0.0.1:4173](http://127.0.0.1:4173/)。服务默认只监听本机回环地址。访问远程工作区时，在本地电脑运行：
 
 ```bash
 ssh -N -L 4173:127.0.0.1:4173 <user>@<server>
 ```
 
-需要改用其他端口时，设置 `VIMAX_WEB_PORT`：
-
-```bash
-VIMAX_WEB_PORT=4174 npm run dev
-```
+如需更改服务端口，设置 `VIMAX_WEB_PORT`。
 
 </details>
 
 <details>
-<summary><strong>Usage</strong></summary>
+<summary>从源码运行或直接调用视频管线</summary>
 
-**图像筛选**
-
-默认并发生成 2 张关键帧候选图，由支持视觉输入的聊天模型二选一，有助于提升画面质量与一致性，但 API 开销更高。在 YAML 配置中设置：
-
-```yaml
-image_selection:
-  num_candidates: 2 # 设为 1 关闭筛选。
-```
-
-main_idea2video.py is used to convert your ideas into videos.
-You need to configure the model and API key information in the configs/idea2video.yaml file, including three parts—the chat model, the image generator, and the video generator, as shown below
-```yaml
-chat_model:
-  init_args:
-    model: google/gemini-2.5-flash-lite-preview-09-2025
-    model_provider: openai
-    api_key: <YOUR_API_KEY>
-    base_url: https://openrouter.ai/api/v1
-
-image_generator:
-  class_path: tools.ImageGeneratorNanobananaGoogleAPI
-  init_args:
-    api_key: <YOUR_API_KEY>
-
-video_generator:
-  class_path: tools.VideoGeneratorVeoGoogleAPI
-  init_args:
-    api_key: <YOUR_API_KEY>
-
-working_dir: .working_dir/idea2video
-```
-
-Then, provide a simple yet thoughtful idea and the corresponding creative requirements in main_idea2video.py.
 ```bash
-idea = \
-"""
-If a cat and a dog are best friends, what would happen when they meet a new cat?
-"""
-user_requirement = \
-"""
-For children, do not exceed 3 scenes.
-"""
-style = "Cartoon"
+git clone https://github.com/HKUDS/ViMax.git
+cd ViMax
+uv sync
+cp -n configs/agent.example.yaml configs/agent.local.yaml
 ```
 
-main_script2video.py generates a video based on a specific script.
-You similarly need to set up the API configuration in configs/script2video.yaml file. Then, provide a scene script and the corresponding creative requirements in main_script2video.py, as shown below.
-```python
-script = \
-"""
-EXT. SCHOOL GYM - DAY
-A group of students are practicing basketball in the gym. The gym is large and open, with a basketball hoop at one end and a large crowd of spectators at the other end. John (18, male, tall, athletic) is the star player, and he is practicing his dribble and shot. Jane (17, female, short, athletic) is the assistant coach, and she is helping John with his practice. The other students are watching the practice and cheering for John.
-John: (dribbling the ball) I'm going to score a basket!
-Jane: (smiling) Good job, John!
-John: (shooting the ball) Yes!
-...
-"""
-user_requirement = \
-"""
-Fast-paced with no more than 20 shots.
-"""
-style = "Animate Style"
-```
+配置模型后，运行 `uv run python main_agent.py` 启动 Agent。使用 TUI 时，先运行 `npm --prefix ui ci`，再运行 `./vimax tui`；使用 Web UI 时，先运行 `npm --prefix web ci`，再运行 `./vimax web`。
+
+也可以不启动会话，直接运行管线。在对应的 YAML 文件中配置模型，在入口脚本中填写输入内容、创作要求 `user_requirement` 和风格 `style`：
+
+| 管线 | 输入变量 | 配置文件 | 运行命令 |
+| --- | --- | --- | --- |
+| Idea2Video | `idea` | [idea2video.yaml](configs/idea2video.yaml) | `uv run python main_idea2video.py` |
+| Script2Video | `script` | [script2video.yaml](configs/script2video.yaml) | `uv run python main_script2video.py` |
 
 </details>
 
----
+## 引用
+
+如果 ViMax 对你的研究有所帮助，欢迎引用我们的[技术报告](https://arxiv.org/abs/2606.07649)：
+
+```bibtex
+@misc{huang2026vimaxagenticvideogeneration,
+  title         = {{ViMax}: Agentic Video Generation},
+  author        = {Lingxuan Huang and Sizhe He and Hengji Zhou and Liqiang Nie and Lianghao Xia and Chao Huang},
+  year          = {2026},
+  eprint        = {2606.07649},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CV},
+  url           = {https://arxiv.org/abs/2606.07649}
+}
+```
