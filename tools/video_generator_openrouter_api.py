@@ -62,17 +62,11 @@ class VideoGeneratorOpenRouterAPI:
         request_timeout_seconds = _env_float("VIMAX_VIDEO_REQUEST_TIMEOUT_SECONDS", 60.0)
         query_timeout_seconds = _env_float("VIMAX_VIDEO_QUERY_TIMEOUT_SECONDS", 600.0)
         poll_interval_seconds = _env_float("VIMAX_VIDEO_POLL_INTERVAL_SECONDS", 10.0)
-        duration = _env_int("VIMAX_OPENROUTER_VIDEO_DURATION", 8)
-        resolution = os.environ.get("VIMAX_OPENROUTER_VIDEO_RESOLUTION", "720p")
-        generate_audio = _env_bool("VIMAX_OPENROUTER_GENERATE_AUDIO", True)
-
         payload = {
             "model": self.model,
             "prompt": prompt,
             "aspect_ratio": aspect_ratio,
-            "duration": duration,
-            "resolution": resolution,
-            "generate_audio": generate_audio,
+            **_video_options(self.model, aspect_ratio),
         }
         frame_images = _frame_images(reference_image_paths)
         if frame_images:
@@ -80,7 +74,7 @@ class VideoGeneratorOpenRouterAPI:
 
         headers = self._headers()
         timeout = aiohttp.ClientTimeout(total=request_timeout_seconds)
-        _emit_progress(progress, "video_create", f"Creating OpenRouter video generation task with {self.model}", {"model": self.model, "duration": duration, "resolution": resolution, "frame_count": len(frame_images)})
+        _emit_progress(progress, "video_create", f"Creating OpenRouter video generation task with {self.model}", {"model": self.model, "duration": payload["duration"], "resolution": payload["resolution"], "frame_count": len(frame_images)})
 
         create_status, create_payload = await _post_json(
             f"{self.base_url}/videos",
@@ -148,6 +142,25 @@ class VideoGeneratorOpenRouterAPI:
         if self.app_title:
             headers["X-OpenRouter-Title"] = self.app_title
         return headers
+
+
+def _video_options(model: str, aspect_ratio: str) -> dict:
+    if model != "minimax/hailuo-3-max":
+        return {
+            "duration": _env_int("VIMAX_OPENROUTER_VIDEO_DURATION", 8),
+            "resolution": os.environ.get("VIMAX_OPENROUTER_VIDEO_RESOLUTION", "720p"),
+            "generate_audio": _env_bool("VIMAX_OPENROUTER_GENERATE_AUDIO", True),
+        }
+
+    raw_duration = os.environ.get("VIMAX_OPENROUTER_VIDEO_DURATION", "8")
+    if raw_duration not in {str(seconds) for seconds in range(5, 16)}:
+        raise ValueError(f"{model} requires a duration of 5 to 15 whole seconds, got {raw_duration!r}")
+    resolution = os.environ.get("VIMAX_OPENROUTER_VIDEO_RESOLUTION", "768p")
+    if resolution not in {"480p", "768p"}:
+        raise ValueError(f"{model} requires 480p or 768p resolution, got {resolution!r}")
+    if aspect_ratio not in {"21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}:
+        raise ValueError(f"{model} does not support aspect ratio {aspect_ratio!r}")
+    return {"duration": int(raw_duration), "resolution": resolution}
 
 
 def _frame_images(reference_image_paths: List[str]) -> list[dict]:

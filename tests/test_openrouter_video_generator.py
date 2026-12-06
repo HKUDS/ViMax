@@ -6,11 +6,64 @@ from unittest.mock import patch
 
 from PIL import Image
 
+from tools import video_generator_openrouter_api as api
 from tools.video_generator_openrouter_api import VideoGeneratorOpenRouterAPI
 from interfaces.video_output import VideoOutput
 
 
 class OpenRouterVideoGeneratorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_hailuo_max_text_and_keyframe_requests(self):
+        model = "minimax/hailuo-3-max"
+        generator = VideoGeneratorOpenRouterAPI(api_key="test-key", model=model)
+        job_url = "https://openrouter.ai/api/v1/videos/job-h3"
+        content_url = f"{job_url}/content?index=0"
+        cases = [
+            ([], {}, 8, "768p", []),
+            (["first.png"], {"VIMAX_OPENROUTER_VIDEO_DURATION": "5"}, 5, "768p", ["first_frame"]),
+            (["first.png", "last.png"], {
+                "VIMAX_OPENROUTER_VIDEO_DURATION": "15",
+                "VIMAX_OPENROUTER_VIDEO_RESOLUTION": "480p",
+                "VIMAX_OPENROUTER_GENERATE_AUDIO": "true",
+            }, 15, "480p", ["first_frame", "last_frame"]),
+        ]
+        for paths, env, duration, resolution, frame_types in cases:
+            with (
+                self.subTest(paths=paths),
+                patch.dict(os.environ, {"VIMAX_VIDEO_POLL_INTERVAL_SECONDS": "0", **env}, clear=True),
+                patch.object(api, "image_path_to_b64", side_effect=lambda path, mime: path),
+                patch.object(api, "_post_json", return_value=(202, {"id": "job-h3", "polling_url": job_url})) as submit,
+                patch.object(api, "_get_json", return_value=(200, {"status": "completed", "unsigned_urls": [content_url]})) as poll,
+                patch.object(api, "_get_bytes", return_value=(200, b"mock-video")) as download,
+            ):
+                output = await generator.generate_single_video("A slow pan", paths, aspect_ratio="3:4")
+                self.assertEqual(submit.await_args.args, ("https://openrouter.ai/api/v1/videos",))
+                payload = submit.await_args.kwargs["payload"]
+                expected = {"model": model, "prompt": "A slow pan", "aspect_ratio": "3:4",
+                            "duration": duration, "resolution": resolution}
+                if paths:
+                    expected["frame_images"] = [
+                        {"type": "image_url", "image_url": {"url": path}, "frame_type": frame_type}
+                        for path, frame_type in zip(paths, frame_types)
+                    ]
+                self.assertEqual(payload, expected)
+                self.assertEqual(poll.await_args.args, (job_url,))
+                self.assertEqual(download.await_args.args, (content_url,))
+                self.assertEqual(output.data, b"mock-video")
+
+    async def test_hailuo_max_rejects_unsupported_options_before_submit(self):
+        generator = VideoGeneratorOpenRouterAPI(api_key="test-key", model="minimax/hailuo-3-max")
+        for env, ratio, error in [
+            ({"VIMAX_OPENROUTER_VIDEO_DURATION": "4"}, "16:9", "duration"),
+            ({"VIMAX_OPENROUTER_VIDEO_DURATION": "16"}, "16:9", "duration"),
+            ({"VIMAX_OPENROUTER_VIDEO_DURATION": "8.5"}, "16:9", "duration"),
+            ({"VIMAX_OPENROUTER_VIDEO_RESOLUTION": "720p"}, "16:9", "resolution"),
+            ({}, "2:1", "aspect ratio"),
+        ]:
+            with self.subTest(env=env, ratio=ratio), patch.dict(os.environ, env, clear=True), patch.object(api, "_post_json") as submit:
+                with self.assertRaisesRegex(ValueError, error):
+                    await generator.generate_single_video("A slow pan", aspect_ratio=ratio)
+                submit.assert_not_awaited()
+
     async def test_default_duration_is_eight_seconds(self):
         captured = {}
 

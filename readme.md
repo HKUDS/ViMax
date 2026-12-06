@@ -53,6 +53,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ### 📰 **News**
 
+- **2026-12-06** 🎬 Added **MiniMax H3 Max** for text-to-video and image-to-video generation, with optional first and last keyframes.
 - **2026-07-20** 🚀 **ViMax v1.2.0** introduces the Web UI with named projects, Agent Loop conversations, artifact and storyboard previews, render checkpoints, file uploads, provider settings, and dark mode.
 - **2026-07-17** 🎬 OpenRouter GPT Image 2 image generation and Seedance 2.0 Fast video generation support added.
 - **2026-06-28** 🛠️ Agent Loop and TUI stability update: stronger LLM retries, persistent render status, landscape image guards, and Script2Video resume fixes.
@@ -201,9 +202,6 @@ ViMax now also includes an **Agents Loop + TUI** workflow for interactive planni
 - ✅ 🖥️ **Web frontend workspace with artifact, storyboard, and render previews**
 - ✅ 🤖 **Agent Loop + TUI interactive workflow**
 - ✅ 🔌 **Codex and Claude Code plugin integration via MCP**
-- ✅ 🎬 **Seedance 2.0 Fast video generator support**
-- ✅ 🖼️ **GPT Image 2 image generator support**
-- ☑️ 🎬 **MiniMax H3 video generator support**
 ---
 
 
@@ -295,6 +293,8 @@ Start a new session or resume an existing one:
 ```
 
 You can also keep `configs/agent.local.yaml` empty and provide the same values through environment variables, such as `VIMAX_LLM_API_KEY`, `VIMAX_IMAGE_API_KEY`, and `VIMAX_VIDEO_API_KEY`.
+
+For [MiniMax H3 Max](https://openrouter.ai/minimax/hailuo-3-max), set `video.model` to `minimax/hailuo-3-max`, `video.base_url` to `https://openrouter.ai/api/v1`, and supply your OpenRouter key via `VIMAX_VIDEO_API_KEY`. It generates silent clips from text or from a prompt with keyframes. ViMax defaults to 8 seconds at 768p for this model; set `VIMAX_OPENROUTER_VIDEO_DURATION` (5–15 whole seconds) or `VIMAX_OPENROUTER_VIDEO_RESOLUTION` (`480p` or `768p`) to override.
 
 </details>
 

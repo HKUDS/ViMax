@@ -50,6 +50,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ### 📰 **动态**
 
+- **2026-12-06** 🎬 新增 **MiniMax H3 Max** 视频模型，支持文生视频和图生视频，可指定首尾关键帧。
 - **2026-07-20** 🚀 **ViMax v1.2.0** 发布 Web UI，支持命名项目、Agent Loop 对话、产物与分镜预览、渲染检查点、文件上传、供应商设置和深色模式。
 - **2026-07-17** 🎬 新增 OpenRouter GPT Image 2 图像生成与 Seedance 2.0 Fast 视频生成支持。
 
@@ -189,9 +190,6 @@ Web UI 将 Agent 对话、项目产物、分镜预览与渲染进度集中在同
 - ✅ 🖥️ **支持产物、分镜与渲染预览的 Web 前端工作区**
 - ✅ 🤖 **Agent Loop + TUI 交互式工作流**
 - ✅ 🔌 **Codex 和 Claude Code 插件集成（MCP）**
-- ✅ 🎬 **Seedance 2.0 Fast 视频生成支持**
-- ✅ 🖼️ **GPT Image 2 图像生成支持**
-- ☑️ 🎬 **MiniMax H3 视频生成支持**
 ---
 
 
@@ -261,6 +259,8 @@ Start a new session or resume an existing one:
 ./vimax tui resume
 ./vimax tui resume <session_id>
 ```
+
+使用 [MiniMax H3 Max](https://openrouter.ai/minimax/hailuo-3-max) 时，将 `video.model` 设为 `minimax/hailuo-3-max`，`video.base_url` 设为 `https://openrouter.ai/api/v1`，并通过 `VIMAX_VIDEO_API_KEY` 提供 OpenRouter 密钥。该模型可根据文本或带关键帧的提示生成无声视频。ViMax 对该模型默认生成 8 秒、768p 的片段；可通过 `VIMAX_OPENROUTER_VIDEO_DURATION`（5 至 15 的整数秒）和 `VIMAX_OPENROUTER_VIDEO_RESOLUTION`（`480p` 或 `768p`）调整。
 
 </details>
 
