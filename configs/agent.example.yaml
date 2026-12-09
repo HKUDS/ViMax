@@ -1,5 +1,9 @@
 # ViMax agent runtime local configuration template.
 # Keep real keys out of commits. Prefer environment variables for shared or CI usage.
+# For Google Gemini directly:
+#   llm:   model_provider: openai, base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+#   image: base_url: https://generativelanguage.googleapis.com
+#   video: base_url: https://generativelanguage.googleapis.com (e.g. gemini-omni-1.2-flash or veo-3.1-generate-preview)
 
 llm:
   model_provider: openai

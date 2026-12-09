@@ -176,3 +176,37 @@ class AgentLoopTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(data_url, json.dumps(events))
             self.assertNotIn(data_url, json.dumps(loop.history))
             self.assertNotIn(data_url, (index.logs_dir / "tool_calls.jsonl").read_text(encoding="utf-8"))
+
+    async def test_tool_call_preserves_extra_content_for_followup_turn_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            index = SessionIndex(tmp)
+
+            def hello(args):
+                return ToolResult("hello", True, "hello result")
+
+            registry = ToolRegistry([ToolSpec("hello", "Say hello", hello, schema={})])
+            thought_sig = {"google": {"thought_signature": "sig-123"}}
+            first_reply = AssistantMessage(
+                text="",
+                tool_calls=[ToolCall(id="call_1", name="hello", arguments={}, extra_content=thought_sig)],
+                raw_message={
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [{
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "hello", "arguments": "{}"},
+                        "extra_content": thought_sig,
+                    }],
+                },
+            )
+            llm = CapturingLLM([first_reply, AssistantMessage(text="finished")])
+            loop = AgentLoop(index, PromptBuilder(f"{tmp}/prompts", index, registry), registry, ToolExecutor(registry, index), llm)
+            events = [event async for event in loop.stream_events("start")]
+
+            assistant_msg = llm.calls[1][2]
+            self.assertEqual(assistant_msg["role"], "assistant")
+            self.assertEqual(assistant_msg["content"], "")
+            self.assertEqual(assistant_msg["tool_calls"][0]["extra_content"], thought_sig)
+            self.assertNotIn("thought_signature", json.dumps(events))
+            self.assertNotIn("thought_signature", (index.logs_dir / "loop_history.jsonl").read_text(encoding="utf-8"))

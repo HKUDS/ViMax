@@ -91,7 +91,7 @@ class AgentLoop:
                 break
             tool_round += 1
             yield {"type": "status", "turn_id": control.turn_id, "phase": "executing_tools", "message": f"Running tools (round {tool_round})"}
-            runtime_messages.append({"role": "assistant", "content": assistant.text or "", "tool_calls": [_openai_tool_call(call) for call in assistant.tool_calls]})
+            runtime_messages.append(_assistant_tool_call_message(assistant))
             round_results: list[ToolResult] = []
             round_model_content: list[dict[str, Any]] = []
 
@@ -172,7 +172,37 @@ def _transition(src: str, dst: str, reason: str) -> dict[str, str]:
 
 
 def _openai_tool_call(call: ToolCall) -> dict[str, Any]:
-    return {"id": call.id, "type": "function", "function": {"name": call.name, "arguments": json.dumps(call.arguments, ensure_ascii=False)}}
+    payload: dict[str, Any] = {
+        "id": call.id,
+        "type": "function",
+        "function": {"name": call.name, "arguments": json.dumps(call.arguments, ensure_ascii=False)},
+    }
+    if getattr(call, "extra_content", None):
+        payload["extra_content"] = call.extra_content
+    return payload
+
+
+def _assistant_tool_call_message(assistant: Any) -> dict[str, Any]:
+    """Build an OpenAI-format assistant tool-call message preserving raw provider metadata."""
+    raw = getattr(assistant, "raw_message", None)
+    raw_calls = raw.get("tool_calls") if isinstance(raw, dict) else None
+    tool_calls: list[dict[str, Any]] = []
+    for idx, call in enumerate(assistant.tool_calls):
+        serialized = _openai_tool_call(call)
+        if isinstance(raw_calls, list) and idx < len(raw_calls) and isinstance(raw_calls[idx], dict):
+            merged = {key: value for key, value in raw_calls[idx].items() if value is not None}
+            merged.update(serialized)
+            tool_calls.append(merged)
+        else:
+            tool_calls.append(serialized)
+    message: dict[str, Any] = {}
+    if isinstance(raw, dict):
+        message.update({key: value for key, value in raw.items() if value is not None})
+    message["role"] = "assistant"
+    if message.get("content") is None:
+        message["content"] = assistant.text or ""
+    message["tool_calls"] = tool_calls
+    return message
 
 
 def build_runtime(workspace_root: str | Path = ".", llm: Any | None = None, adapter_specs: list[Any] | None = None) -> AgentLoop:

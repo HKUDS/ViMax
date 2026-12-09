@@ -38,12 +38,38 @@ image_selection:
 | --- | --- | --- | --- |
 | `image` | GPT Image 2 | `openai/gpt-image-2` | `https://openrouter.ai/api/v1` |
 | `image` | Gemini Flash Image | `gemini-3.1-flash-image-preview` | `https://yunwu.ai` |
+| `image` | Gemini Image (Google AI) | `gemini-3.1-flash-image` / `gemini-2.5-flash-image` | `https://generativelanguage.googleapis.com` |
 | `video` | H3 Max | `minimax/hailuo-3-max` | `https://openrouter.ai/api/v1` |
 | `video` | Seedance 2.0 Fast | `bytedance/seedance-2.0-fast` | `https://openrouter.ai/api/v1` |
 | `video` | Veo 3.1 Lite | `google/veo-3.1-lite` | `https://openrouter.ai/api/v1` |
 | `video` | Veo 3.1 Fast | `veo3.1-fast` | `https://yunwu.ai` |
+| `video` | Gemini Omni 1.2 Flash (Google AI) | `gemini-omni-1.2-flash` | `https://generativelanguage.googleapis.com` |
+| `video` | Veo (Google AI) | `veo-3.1-generate-preview` | `https://generativelanguage.googleapis.com` |
 
 如需临时切换，可在启动前设置 `VIMAX_IMAGE_MODEL` 和 `VIMAX_IMAGE_BASE_URL`，或者 `VIMAX_VIDEO_MODEL` 和 `VIMAX_VIDEO_BASE_URL`。
+
+### 直接使用 Google Gemini 官方接口
+
+如需直接使用 Google AI Studio / Gemini API 密钥而不经过第三方网关，请将 `llm.base_url` 设为 Gemini 兼容 OpenAI 的 `/v1beta/openai/` 地址，并将 `image` / `video` 的 `base_url` 设为 `https://generativelanguage.googleapis.com`：
+
+```yaml
+llm:
+  model_provider: openai
+  model: gemini-2.5-flash
+  base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+
+image:
+  model: gemini-3.1-flash-image
+  base_url: https://generativelanguage.googleapis.com
+
+video:
+  model: gemini-omni-1.2-flash
+  base_url: https://generativelanguage.googleapis.com
+```
+
+- 设置 `VIMAX_LLM_API_KEY`（或 `llm.api_key`）；若未单独配置，`image` 和 `video` 会自动沿用 `llm.api_key`。
+- 当 `base_url` 包含 `generativelanguage.googleapis.com` 时，ViMax 会自动将 `image` 路由到 `ImageGeneratorNanobananaGoogleAPI`，将 `video` 路由到 `VideoGeneratorOmniGoogleAPI`（基于 Interactions API；当 `video.model` 以 `veo` 开头时则路由到 `VideoGeneratorVeoGoogleAPI`）。
+- 使用 Gemini Omni 视频生成需要安装支持 Interactions API 的 `google-genai` 版本。
 
 ### H3 Max 视频参数
 

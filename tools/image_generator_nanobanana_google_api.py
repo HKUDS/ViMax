@@ -11,7 +11,7 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 from interfaces.image_output import ImageOutput
 from tools.image_orientation import ensure_not_portrait, landscape_guard_requested
 from tools.image_response import image_from_response_part
-from utils.retry import after_func
+from utils.retry import after_func, client_error_code
 from utils.rate_limiter import RateLimiter
 
 
@@ -20,8 +20,9 @@ class ImageGeneratorNanobananaGoogleAPI:
         self,
         api_key: str,
         rate_limiter: Optional[RateLimiter] = None,
+        model: str = "gemini-2.5-flash-image",
     ):
-        self.model = "gemini-2.5-flash-image"
+        self.model = model
         self.rate_limiter = rate_limiter
         self.client = genai.Client(
             api_key=api_key,
@@ -46,27 +47,31 @@ class ImageGeneratorNanobananaGoogleAPI:
         if self.rate_limiter:
             await self.rate_limiter.acquire()
 
-        reference_images = [Image.open(path) for path in reference_image_paths]
+        reference_images = []
+        for path in reference_image_paths:
+            with Image.open(path) as img:
+                reference_images.append(img.convert("RGB"))
 
         # Retry logic for rate limit errors
         max_retries = 3
         retry_delay = 5
+
+        image_config = types.ImageConfig(aspect_ratio=aspect_ratio) if aspect_ratio else None
+        config = types.GenerateContentConfig(
+            response_modalities=["IMAGE"],
+            **({"image_config": image_config} if image_config is not None else {}),
+        )
 
         for attempt in range(max_retries):
             try:
                 response = await self.client.aio.models.generate_content(
                     model=self.model,
                     contents=reference_images + [prompt],
-                    config=types.GenerateContentConfig(
-                        response_modalities=["IMAGE"],
-                        image_config=types.ImageConfig(
-                            aspect_ratio=aspect_ratio,
-                        ),
-                    ),
+                    config=config,
                 )
                 break
             except ClientError as e:
-                if e.status_code == 429 and attempt < max_retries - 1:
+                if client_error_code(e) == 429 and attempt < max_retries - 1:
                     wait_time = retry_delay * (2 ** attempt)
                     logging.warning(f"Rate limit hit (429), retrying in {wait_time}s... (attempt {attempt + 1}/{max_retries})")
                     await asyncio.sleep(wait_time)
@@ -75,7 +80,9 @@ class ImageGeneratorNanobananaGoogleAPI:
 
         image = None
         text = ""
-        for part in response.candidates[0].content.parts:
+        candidates = getattr(response, "candidates", None) or []
+        content = getattr(candidates[0], "content", None) if candidates else None
+        for part in getattr(content, "parts", None) or []:
             if part.text is not None:
                 text += part.text
             elif part.inline_data is not None:

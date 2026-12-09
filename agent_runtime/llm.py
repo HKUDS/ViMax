@@ -102,7 +102,17 @@ def _assistant_message_from_response(response: Any) -> AssistantMessage:
             arguments = json.loads(_message_value(function, "arguments") or "{}")
         except json.JSONDecodeError:
             arguments = {}
-        calls.append(ToolCall(id=_message_value(call, "id") or f"tool-{uuid4().hex[:12]}", name=_message_value(function, "name"), arguments=arguments))
+        extra_content = _message_value(call, "extra_content")
+        if not isinstance(extra_content, dict):
+            extra_content = None
+        calls.append(
+            ToolCall(
+                id=_message_value(call, "id") or f"tool-{uuid4().hex[:12]}",
+                name=_message_value(function, "name"),
+                arguments=arguments,
+                extra_content=extra_content,
+            )
+        )
     return AssistantMessage(text=text, tool_calls=calls, raw_message=_dump_message(message))
 
 
@@ -132,5 +142,5 @@ def _dump_message(message: Any) -> dict[str, Any]:
     if isinstance(message, dict):
         return message
     if hasattr(message, "model_dump"):
-        return message.model_dump()
+        return message.model_dump(exclude_none=True)
     return {"content": str(message)}

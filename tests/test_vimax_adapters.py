@@ -170,6 +170,51 @@ class ViMaxAdapterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fake.calls[0]["max_retries"], 0)
         self.assertEqual(fake.calls[0]["max_completion_tokens"], 1234)
 
+    def test_build_chat_model_normalizes_gemini_provider_for_openai_endpoint(self):
+        fake = FakeInitChatModel()
+        with patch.dict("os.environ", {
+            "VIMAX_LLM_API_KEY": "test-key",
+            "VIMAX_LLM_MODEL": "gemini-2.5-flash",
+            "VIMAX_LLM_MODEL_PROVIDER": "gemini",
+            "VIMAX_LLM_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
+        }), patch("agent_runtime.vimax_adapters.init_chat_model", fake):
+            from agent_runtime.vimax_adapters import _build_chat_model
+
+            _build_chat_model()
+
+        self.assertEqual(fake.calls[0]["model_provider"], "openai")
+        self.assertEqual(fake.calls[0]["base_url"], "https://generativelanguage.googleapis.com/v1beta/openai/")
+
+    def test_build_google_image_and_video_generators_from_base_url(self):
+        from agent_runtime.vimax_adapters import _build_image_generator, _build_video_generator
+        from tools.image_generator_nanobanana_google_api import ImageGeneratorNanobananaGoogleAPI
+        from tools.video_generator_omni_google_api import VideoGeneratorOmniGoogleAPI
+        from tools.video_generator_veo_google_api import VideoGeneratorVeoGoogleAPI
+
+        with patch.dict("os.environ", {
+            "VIMAX_IMAGE_API_KEY": "test-key",
+            "VIMAX_IMAGE_MODEL": "gemini-3.1-flash-image",
+            "VIMAX_IMAGE_BASE_URL": "https://generativelanguage.googleapis.com",
+            "VIMAX_VIDEO_API_KEY": "test-key",
+            "VIMAX_VIDEO_MODEL": "gemini-omni-1.2-flash",
+            "VIMAX_VIDEO_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai",
+        }, clear=True):
+            image_gen = _build_image_generator()
+            video_gen = _build_video_generator()
+            self.assertIsInstance(image_gen, ImageGeneratorNanobananaGoogleAPI)
+            self.assertEqual(image_gen.model, "gemini-3.1-flash-image")
+            self.assertIsInstance(video_gen, VideoGeneratorOmniGoogleAPI)
+            self.assertEqual(video_gen.model, "gemini-omni-1.2-flash")
+
+        with patch.dict("os.environ", {
+            "VIMAX_VIDEO_API_KEY": "test-key",
+            "VIMAX_VIDEO_MODEL": "veo-3.1-generate-preview",
+            "VIMAX_VIDEO_BASE_URL": "https://generativelanguage.googleapis.com",
+        }, clear=True):
+            veo_gen = _build_video_generator()
+            self.assertIsInstance(veo_gen, VideoGeneratorVeoGoogleAPI)
+            self.assertEqual(veo_gen.t2v_model, "veo-3.1-generate-preview")
+
 
     async def test_narrative_planning_uses_text_only_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:

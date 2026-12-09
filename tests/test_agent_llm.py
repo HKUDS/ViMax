@@ -43,6 +43,28 @@ class AgentLLMTests(unittest.IsolatedAsyncioTestCase):
         message = await llm.complete([], [])
         self.assertEqual(message.text, "hello")
 
+    async def test_preserves_extra_content_and_excludes_none_in_raw_message(self):
+        from openai.types.chat import ChatCompletionMessage
+
+        raw_msg = ChatCompletionMessage.model_validate({
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [{
+                "id": "call_sig_1",
+                "type": "function",
+                "function": {"name": "plan", "arguments": "{\"x\": 1}"},
+                "extra_content": {"google": {"thought_signature": "sig-xyz"}},
+            }],
+        })
+        llm = OpenAICompatibleLLM(model="test", base_url="https://example.invalid/v1", api_key="test-key")
+        llm.client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=AsyncMock(return_value={
+            "choices": [{"message": raw_msg}]
+        }))))
+        message = await llm.complete([], [])
+        self.assertEqual(message.tool_calls[0].extra_content, {"google": {"thought_signature": "sig-xyz"}})
+        self.assertNotIn("refusal", message.raw_message)
+        self.assertEqual(message.raw_message["tool_calls"][0]["extra_content"], {"google": {"thought_signature": "sig-xyz"}})
+
 
 if __name__ == "__main__":
     unittest.main()

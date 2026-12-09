@@ -126,14 +126,16 @@ def api_provider_from_base_url(base_url: str) -> str:
         return "openrouter"
     if "yunwu.ai" in normalized:
         return "yunwu"
+    if "generativelanguage.googleapis.com" in normalized:
+        return "google"
     return ""
 
 
 def video_provider(workspace_root: str | Path = ".") -> str:
     """Infer the video API relay/provider from video.base_url.
 
-    This is not a model provider setting. OpenRouter/Yunwu are transport/API
-    gateways here, so users should configure base_url and let the adapter pick
-    the matching implementation.
+    This is not a model provider setting. OpenRouter, Yunwu, and Google Gemini
+    are transport/API gateways here, so users should configure base_url and let
+    the adapter pick the matching implementation.
     """
     return api_provider_from_base_url(video_base_url(workspace_root))

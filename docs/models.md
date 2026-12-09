@@ -38,12 +38,38 @@ Change both `model` and `base_url` in the indicated section and use a key for th
 | --- | --- | --- | --- |
 | `image` | GPT Image 2 | `openai/gpt-image-2` | `https://openrouter.ai/api/v1` |
 | `image` | Gemini Flash Image | `gemini-3.1-flash-image-preview` | `https://yunwu.ai` |
+| `image` | Gemini Image (Google AI) | `gemini-3.1-flash-image` / `gemini-2.5-flash-image` | `https://generativelanguage.googleapis.com` |
 | `video` | H3 Max | `minimax/hailuo-3-max` | `https://openrouter.ai/api/v1` |
 | `video` | Seedance 2.0 Fast | `bytedance/seedance-2.0-fast` | `https://openrouter.ai/api/v1` |
 | `video` | Veo 3.1 Lite | `google/veo-3.1-lite` | `https://openrouter.ai/api/v1` |
 | `video` | Veo 3.1 Fast | `veo3.1-fast` | `https://yunwu.ai` |
+| `video` | Gemini Omni 1.2 Flash (Google AI) | `gemini-omni-1.2-flash` | `https://generativelanguage.googleapis.com` |
+| `video` | Veo (Google AI) | `veo-3.1-generate-preview` | `https://generativelanguage.googleapis.com` |
 
 For a temporary switch, set `VIMAX_IMAGE_MODEL` and `VIMAX_IMAGE_BASE_URL`, or `VIMAX_VIDEO_MODEL` and `VIMAX_VIDEO_BASE_URL`, before starting ViMax.
+
+### Using Google Gemini directly
+
+To use a Google AI Studio / Gemini API key directly without a third-party gateway, point `llm.base_url` at Gemini's OpenAI-compatible `/v1beta/openai/` endpoint and point `image`/`video` at `https://generativelanguage.googleapis.com`:
+
+```yaml
+llm:
+  model_provider: openai
+  model: gemini-2.5-flash
+  base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+
+image:
+  model: gemini-3.1-flash-image
+  base_url: https://generativelanguage.googleapis.com
+
+video:
+  model: gemini-omni-1.2-flash
+  base_url: https://generativelanguage.googleapis.com
+```
+
+- Set `VIMAX_LLM_API_KEY` (or `llm.api_key`); `image` and `video` automatically fall back to `llm.api_key` when omitted.
+- When `base_url` contains `generativelanguage.googleapis.com`, ViMax routes `image` to `ImageGeneratorNanobananaGoogleAPI` and `video` to `VideoGeneratorOmniGoogleAPI` (via the Interactions API, or `VideoGeneratorVeoGoogleAPI` when `video.model` starts with `veo`).
+- Gemini Omni video generation requires a `google-genai` version that includes Interactions API support.
 
 ### H3 Max video options
 

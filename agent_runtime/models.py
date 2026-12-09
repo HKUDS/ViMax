@@ -12,6 +12,9 @@ class ToolCall:
     name: str
     arguments: dict[str, Any] = field(default_factory=dict)
     id: str = field(default_factory=lambda: f"tool-{uuid4().hex[:12]}")
+    # Provider-specific per-call metadata (e.g. Gemini extra_content.google.thought_signature)
+    # kept off as_dict() so logs and UI events stay compact.
+    extra_content: dict[str, Any] | None = field(default=None, repr=False)
 
     def as_dict(self) -> dict[str, Any]:
         return {"id": self.id, "name": self.name, "arguments": self.arguments}

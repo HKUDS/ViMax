@@ -20,6 +20,17 @@ def is_retryable_download_error(exc: BaseException) -> bool:
     return isinstance(exc, requests.RequestException)
 
 
+def client_error_code(exc: BaseException) -> int | None:
+    """Extract the integer HTTP status code from a google-genai ClientError."""
+    code = getattr(exc, "code", None)
+    if code is None:
+        code = getattr(exc, "status_code", None)
+    try:
+        return int(code) if code is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 download_retry = tenacity.retry(
     stop=tenacity.stop_after_attempt(3),
     wait=tenacity.wait_exponential(multiplier=1, max=10),
