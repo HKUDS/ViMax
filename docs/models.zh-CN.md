@@ -42,6 +42,10 @@ image_selection:
 | `video` | Seedance 2.0 Fast | `bytedance/seedance-2.0-fast` | `https://openrouter.ai/api/v1` |
 | `video` | Veo 3.1 Lite | `google/veo-3.1-lite` | `https://openrouter.ai/api/v1` |
 | `video` | Veo 3.1 Fast | `veo3.1-fast` | `https://yunwu.ai` |
+| `image` | Gemini Flash Image（Google 直连） | `gemini-2.5-flash-image` | `https://generativelanguage.googleapis.com` |
+| `video` | Gemini Omni Flash（Google 直连） | `gemini-omni-1.2-flash` | `https://generativelanguage.googleapis.com` |
+
+直连 Google 时，把对应的 ViMax API 密钥设为 Gemini API 密钥。对话使用 `llm.model_provider: openai`、Gemini 对话模型 ID 和 `llm.base_url: https://generativelanguage.googleapis.com/v1beta/openai/`。[Omni](https://ai.google.dev/gemini-api/docs/omni) 走原生 Interactions API，支持纯文本、首帧或首尾帧输入，无需升级 SDK。
 
 如需临时切换，可在启动前设置 `VIMAX_IMAGE_MODEL` 和 `VIMAX_IMAGE_BASE_URL`，或者 `VIMAX_VIDEO_MODEL` 和 `VIMAX_VIDEO_BASE_URL`。
 

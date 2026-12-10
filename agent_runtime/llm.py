@@ -102,7 +102,13 @@ def _assistant_message_from_response(response: Any) -> AssistantMessage:
             arguments = json.loads(_message_value(function, "arguments") or "{}")
         except json.JSONDecodeError:
             arguments = {}
-        calls.append(ToolCall(id=_message_value(call, "id") or f"tool-{uuid4().hex[:12]}", name=_message_value(function, "name"), arguments=arguments))
+        google = _message_value(_message_value(call, "extra_content"), "google")
+        signature = _message_value(google, "thought_signature")
+        calls.append(ToolCall(
+            id=_message_value(call, "id") or f"tool-{uuid4().hex[:12]}",
+            name=_message_value(function, "name"), arguments=arguments,
+            thought_signature=signature if isinstance(signature, str) else None,
+        ))
     return AssistantMessage(text=text, tool_calls=calls, raw_message=_dump_message(message))
 
 

@@ -3,9 +3,12 @@ import json
 import tempfile
 import unittest
 from copy import deepcopy
+from unittest.mock import patch
 
+import httpx
+from openai import AsyncOpenAI
 from agent_runtime.context_compactor import ContextCompactor
-from agent_runtime.llm import AssistantMessage
+from agent_runtime.llm import AssistantMessage, OpenAICompatibleLLM
 from agent_runtime.loop import AgentLoop
 from agent_runtime.models import ToolCall, ToolResult
 from agent_runtime.prompts import PromptBuilder
@@ -38,6 +41,31 @@ class CapturingLLM:
 
 
 class AgentLoopTests(unittest.IsolatedAsyncioTestCase):
+    async def test_parallel_gemini_calls_replay_only_the_signed_call_metadata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            index = SessionIndex(tmp)
+            registry = ToolRegistry([ToolSpec("ping", "Ping", lambda args: ToolResult("ping", True, "ok"), schema={})])
+            call = {"id": "a", "type": "function", "function": {"name": "ping", "arguments": "{}"}}
+            signed = {**call, "extra_content": {"google": {"thought_signature": "opaque-signature"}, "other": "ignore"}}
+            requests = []
+
+            def respond(request):
+                requests.append(json.loads(request.content))
+                message = {"tool_calls": [signed, {**call, "id": "b"}]} if len(requests) == 1 else {"content": "done"}
+                return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", **message}}]})
+
+            async with AsyncOpenAI(api_key="test", http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond))) as client:
+                with patch("agent_runtime.llm.AsyncOpenAI", return_value=client):
+                    llm = OpenAICompatibleLLM(model="gemini-test", api_key="test")
+                loop = AgentLoop(index, PromptBuilder(f"{tmp}/prompts", index, registry), registry, ToolExecutor(registry, index), llm)
+                events = [event async for event in loop.stream_events("ping twice")]
+            self.assertEqual(len(requests), 2)
+            replay = next(m for m in requests[1]["messages"] if m["role"] == "assistant")["tool_calls"]
+            self.assertEqual(replay[0]["extra_content"], {"google": {"thought_signature": "opaque-signature"}})
+            self.assertNotIn("extra_content", replay[1])
+            self.assertNotIn("opaque-signature", json.dumps(events))
+            self.assertNotIn("opaque-signature", (index.logs_dir / "loop_history.jsonl").read_text())
+
     async def test_no_tool_call_finishes(self):
         with tempfile.TemporaryDirectory() as tmp:
             index = SessionIndex(tmp)

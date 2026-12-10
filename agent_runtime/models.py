@@ -12,6 +12,8 @@ class ToolCall:
     name: str
     arguments: dict[str, Any] = field(default_factory=dict)
     id: str = field(default_factory=lambda: f"tool-{uuid4().hex[:12]}")
+    # Only replay this opaque value to the model, never to the tool or session log.
+    thought_signature: str | None = field(default=None, repr=False)
 
     def as_dict(self) -> dict[str, Any]:
         return {"id": self.id, "name": self.name, "arguments": self.arguments}

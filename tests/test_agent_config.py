@@ -99,6 +99,8 @@ class AgentConfigTests(unittest.TestCase):
     def test_video_provider_is_inferred_from_base_url(self):
         self.assertEqual(api_provider_from_base_url("https://openrouter.ai/api/v1"), "openrouter")
         self.assertEqual(api_provider_from_base_url("https://yunwu.ai/v1"), "yunwu")
+        self.assertEqual(api_provider_from_base_url("https://generativelanguage.googleapis.com/v1beta/"), "google")
+        self.assertEqual(api_provider_from_base_url("https://generativelanguage.googleapis.com.invalid"), "")
         self.assertEqual(api_provider_from_base_url("https://example.com/v1"), "")
 
     def test_image_candidates_default_and_environment_override(self):

@@ -1,13 +1,13 @@
 # https://ai.google.dev/gemini-api/docs/image-generation
 
 import logging
-import asyncio
+from contextlib import ExitStack
 from PIL import Image
 from typing import List, Optional
 from google import genai
 from google.genai import types
 from google.genai.errors import ClientError
-from tenacity import retry, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 from interfaces.image_output import ImageOutput
 from tools.image_orientation import ensure_not_portrait, landscape_guard_requested
 from tools.image_response import image_from_response_part
@@ -20,14 +20,20 @@ class ImageGeneratorNanobananaGoogleAPI:
         self,
         api_key: str,
         rate_limiter: Optional[RateLimiter] = None,
+        model: str = "gemini-2.5-flash-image",
     ):
-        self.model = "gemini-2.5-flash-image"
+        self.model = model
         self.rate_limiter = rate_limiter
         self.client = genai.Client(
             api_key=api_key,
         )
 
-    @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=1, max=10), after=after_func, reraise=True)
+    @retry(
+        retry=retry_if_exception(lambda exc: isinstance(exc, Exception) and
+                                 (not isinstance(exc, ClientError) or exc.code == 429)),
+        stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=1, max=10),
+        after=after_func, reraise=True,
+    )
     async def generate_single_image(
         self,
         prompt: str,
@@ -46,32 +52,16 @@ class ImageGeneratorNanobananaGoogleAPI:
         if self.rate_limiter:
             await self.rate_limiter.acquire()
 
-        reference_images = [Image.open(path) for path in reference_image_paths]
-
-        # Retry logic for rate limit errors
-        max_retries = 3
-        retry_delay = 5
-
-        for attempt in range(max_retries):
-            try:
-                response = await self.client.aio.models.generate_content(
-                    model=self.model,
-                    contents=reference_images + [prompt],
-                    config=types.GenerateContentConfig(
-                        response_modalities=["IMAGE"],
-                        image_config=types.ImageConfig(
-                            aspect_ratio=aspect_ratio,
-                        ),
-                    ),
-                )
-                break
-            except ClientError as e:
-                if e.status_code == 429 and attempt < max_retries - 1:
-                    wait_time = retry_delay * (2 ** attempt)
-                    logging.warning(f"Rate limit hit (429), retrying in {wait_time}s... (attempt {attempt + 1}/{max_retries})")
-                    await asyncio.sleep(wait_time)
-                else:
-                    raise
+        with ExitStack() as stack:
+            reference_images = [stack.enter_context(Image.open(path)) for path in reference_image_paths]
+            response = await self.client.aio.models.generate_content(
+                model=self.model,
+                contents=reference_images + [prompt],
+                config=types.GenerateContentConfig(
+                    response_modalities=["IMAGE"],
+                    image_config=types.ImageConfig(aspect_ratio=aspect_ratio),
+                ),
+            )
 
         image = None
         text = ""
