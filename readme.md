@@ -94,7 +94,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 ## Web UI
 
 <div align="center">
-  <img src="assets/vimax-web-ui.png" width="680" alt="ViMax's empty chat workspace in dark mode, with a centered input for a video idea, script, or novel">
+  <img src="assets/vimax-web-ui.png" width="100%" alt="ViMax's empty chat workspace in dark mode, with a centered input for a video idea, script, or novel">
 </div>
 
 Chat with ViMax, inspect project artifacts, browse storyboards shot by shot, and track rendering in the browser.

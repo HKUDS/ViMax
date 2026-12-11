@@ -89,7 +89,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 ## Web UI
 
 <div align="center">
-  <img src="assets/vimax-web-ui.png" width="680" alt="深色模式下的 ViMax 空白对话工作区，可在居中的输入栏从创意、剧本或小说开始制作视频">
+  <img src="assets/vimax-web-ui.png" width="100%" alt="深色模式下的 ViMax 空白对话工作区，可在居中的输入栏从创意、剧本或小说开始制作视频">
 </div>
 
 在浏览器中与 ViMax 对话，查看项目产物、逐镜预览分镜并跟踪渲染进度。
