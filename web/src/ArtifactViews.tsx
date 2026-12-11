@@ -1,5 +1,8 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
-import {ChevronRight, FileText, Film, FolderOpen, GalleryHorizontalEnd, Image as ImageIcon, Play, X} from 'lucide-react';
+import {lazy, Suspense, useEffect, useMemo, useRef, useState} from 'react';
+import {ChevronRight, FileText, Film, FolderOpen, GalleryHorizontalEnd, GitFork, Image as ImageIcon, Maximize2, Minimize2, Play, X} from 'lucide-react';
+import {castGroups, castMembers} from './characters';
+import {sceneLabel} from './shotDependencies';
+import {mediaUrl, useArtifactDocuments} from './useArtifactDocuments';
 import {ResizablePanel} from './ResizablePanel';
 import {extractStoryboardPreviews, formatStructuredValue, friendlyArtifactTitle, friendlyFieldLabel,
   isArtifactPathField, isJsonArtifact, isJsonObject, isJsonPrimitive, isStoryboardArtifact,
@@ -7,43 +10,104 @@ import {extractStoryboardPreviews, formatStructuredValue, friendlyArtifactTitle,
 import type {Artifact, JsonValue} from './types';
 
 type Preview = (artifact: Artifact) => void;
+const ShotGraph = lazy(() => import('./ShotGraph'));
 
-export function ProjectArtifactsPanel({open, artifacts, onClose}: {
-  open: boolean; artifacts: Artifact[]; onClose: () => void;
+export function ProjectArtifactsPanel({open, artifacts, generating, onClose}: {
+  open: boolean; artifacts: Artifact[]; generating: string[]; onClose: () => void;
 }) {
-  const [preferred, setPreferred] = useState<'storyboard' | 'files'>();
+  const [preferred, setPreferred] = useState<'storyboard' | 'files' | 'graph'>();
   const [preview, setPreview] = useState<Artifact>();
   const files = useMemo(() => artifacts.filter((a) => a.name.toLowerCase() !== 'render_status.json')
     .sort((a, b) => a.path.localeCompare(b.path, undefined, {numeric: true})), [artifacts]);
   const boards = files.filter(isStoryboardArtifact);
-  const tab = preferred ?? (boards.length || !files.length ? 'storyboard' : 'files');
-  const [scene, setScene] = useState('');
-  const board = boards.find((a) => a.path === scene) ?? boards[0];
-  return <ResizablePanel side="storyboard" showGrip={open} className={'storyboard-panel project-library' + (open ? ' is-open' : '')}>
+  const cast = useMemo(() => castGroups(files), [files]);
+  const tab = preferred ?? (boards.length || cast.length || !files.length ? 'storyboard' : 'files');
+  const {docs, errors, retry, loading} = useArtifactDocuments(!open || tab === 'files' ? [] : tab === 'graph'
+    ? files.filter(f => isStoryboardArtifact(f) || /\/(camera_tree|first_frame_selector_output|last_frame_selector_output)\.json$/.test(f.path)) : boards);
+  const scenes = useMemo(() => files.filter(isStoryboardArtifact).map(board => ({
+    board, shots: extractStoryboardPreviews(docs?.[board.path] ?? null, board.path).map(shot => {
+      const dir = board.path.slice(0, -board.name.length) + 'shots/' + shot.shotIndex + '/';
+      const items = files.filter(f => f.path.startsWith(dir));
+      const still = items.find(f => f.kind === 'image' && /^first_frame\./i.test(f.name) && f.path === dir + f.name && f.size > 0);
+      const clips = items.filter(f => f.kind === 'video' && /^video\./i.test(f.name) && f.path === dir + f.name && f.size > 0);
+      return {...shot, dir, still, clips, rest: items.filter(f => f !== still && !clips.includes(f))};
+    }),
+  })), [files, docs]);
+  const [highlighted, highlight] = useState('');
+  const highlightTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(highlightTimer.current), []);
+  function jump(id: string) {
+    const target = document.getElementById('shot:' + id);
+    if (!target) return;
+    clearTimeout(highlightTimer.current);
+    highlight(id);
+    target.focus({preventScroll: true});
+    target.scrollIntoView({block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+    highlightTimer.current = setTimeout(() => highlight(''), 2400);
+  }
+  const [expanded, setExpanded] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (!open) setExpanded(false); }, [open]);
+  useEffect(() => {
+    if (!expanded || preview) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setExpanded(false); toggle.current?.focus(); }
+    };
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [expanded, preview]);
+  return <ResizablePanel side="storyboard" showGrip={open && !expanded} className={'storyboard-panel project-library' + (open ? ' is-open' : '') + (open && expanded ? ' is-expanded' : '')}>
     {open && <>
-      <header><strong>Artifacts</strong><button className="icon-button" onClick={onClose} aria-label="Close artifacts"><X size={17}/></button></header>
+      <header><strong>Artifacts</strong><div className="library-actions">
+        <button type="button" ref={toggle} className="icon-button" aria-pressed={expanded}
+          aria-label={expanded ? 'Restore sidebar' : 'Expand artifacts'} title={expanded ? 'Restore sidebar' : 'Expand artifacts'}
+          onClick={() => setExpanded(!expanded)}>{expanded ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}</button>
+        <button className="icon-button" onClick={onClose} aria-label="Close artifacts"><X size={17}/></button>
+      </div></header>
       <div className="library-switch" role="group" aria-label="Artifact view">
         <button aria-pressed={tab === 'storyboard'} onClick={() => setPreferred('storyboard')}><GalleryHorizontalEnd size={15}/>Storyboard</button>
         <button aria-pressed={tab === 'files'} onClick={() => setPreferred('files')}><FolderOpen size={15}/>Files</button>
+        <button aria-pressed={tab === 'graph'} onClick={() => setPreferred('graph')}><GitFork size={15}/>Shot Graph</button>
       </div>
-      <div className="library-scroll" key={tab}>
-        {tab === 'storyboard' ? board ? <>
-          <div className="library-section-label">{boards.length === 1 ? sceneName(board) :
-            <select aria-label="Storyboard scene" value={board.path} onChange={(e) => setScene(e.target.value)}>
-              {boards.map((b) => <option key={b.path} value={b.path}>{sceneName(b)} · {b.path.split('/')[0]}</option>)}
-            </select>}</div>
-          <ShotList key={board.url} board={board} files={files} onPreview={setPreview}/>
-        </> : <div className="library-empty"><GalleryHorizontalEnd size={22}/>No storyboard yet</div> :
+      {errors.length > 0 && tab !== 'files' && <div className="graph-summary" role="alert">Some files could not be read. <button onClick={retry}>Retry</button></div>}
+      {tab === 'graph' ? <Suspense fallback={<p className="library-note">Loading graph…</p>}>
+        <ShotGraph files={files} docs={docs} loading={loading}/>
+      </Suspense> : <div className="library-scroll" key={tab}>
+        {tab === 'storyboard' ? <>
+          {scenes.some(s => s.shots.length) && <nav className="contact-sheet" aria-label="Storyboard overview">
+            <h2>Storyboard overview</h2><div className="contact-tiles">
+              {scenes.flatMap(({board, shots}) => shots.map(shot => {
+                const scene = sceneLabel(board.path), number = String(shot.shotIndex + 1).padStart(2, '0');
+                const label = scene + ' · Shot ' + number;
+                return <button key={shot.id} type="button" className="contact-tile" onClick={() => jump(shot.id)}
+                  title={label + ': ' + shot.description} aria-label={'Go to ' + label} aria-controls={'shot:' + shot.id}>
+                  {shot.still ? <img src={mediaUrl(shot.still)} alt="" loading="lazy"/> : <ImageIcon size={14}/>}
+                  <small>{scene.replace('Event ', 'E').replace('Scene ', 'S')} · {number}</small>
+                </button>;
+              }))}
+            </div>
+          </nav>}
+          {cast.length > 0 && <section className="library-cast"><h2>Characters</h2>
+            {cast.map(group => group.document
+              ? <CharacterFile key={group.scope} file={group.document} portraits={group.portraits} onPreview={setPreview}/>
+              : <Portraits key={group.scope} images={group.portraits} onPreview={setPreview}/>)}
+          </section>}
+          {scenes.map(({board, shots}) => <section className="library-scene" key={board.url}>
+            <h2>{sceneName(board)}</h2>
+            {shots.length ? <ShotList shots={shots} generating={generating} highlighted={highlighted} onPreview={setPreview}/> :
+              <p className="library-note">{loading ? 'Loading storyboard…' : 'No shot descriptions yet'}</p>}
+          </section>)}
+          {!boards.length && <div className="library-empty"><GalleryHorizontalEnd size={22}/>No storyboard yet</div>}
+        </> :
           <FileLibrary files={files} onPreview={setPreview}/>}
-      </div>
+      </div>}
       {preview && <MediaPreviewDialog artifact={preview} onClose={() => setPreview(undefined)} />}
     </>}
   </ResizablePanel>;
 }
 
 function sceneName(file: Artifact) {
-  const match = file.path.match(/(?:^|\/)scene_(\d+)(?:\/|$)/i);
-  return match ? 'Scene ' + (Number(match[1]) + 1) : 'Scene 1';
+  return sceneLabel(file.path);
 }
 
 function useDocument(file: Artifact) {
@@ -62,24 +126,47 @@ function useDocument(file: Artifact) {
   return state?.url === url ? state : undefined;
 }
 
-function ShotList({board, files, onPreview}: {board: Artifact; files: Artifact[]; onPreview: Preview}) {
-  const doc = useDocument(board);
-  if (!doc || doc.error) return <p className="library-note">{doc?.error || 'Loading storyboard…'}</p>;
-  const shots = extractStoryboardPreviews(doc.value ?? null, board.path);
-  if (!shots.length) return <p className="library-note">No shot descriptions yet</p>;
-  const prefix = board.path.slice(0, -board.name.length) + 'shots/';
+function Portraits({images, onPreview}: {images: Artifact[]; onPreview: Preview}) {
+  if (!images.length) return null;
+  return <div className="cast-portraits">{images.map(image => <button key={image.url} className="shot-still"
+    title={visualArtifactLabel(image)} aria-label={'Preview ' + visualArtifactLabel(image)} onClick={() => onPreview(image)}>
+    <img alt="" loading="lazy" src={mediaUrl(image)}/></button>)}</div>;
+}
+
+function CharacterFile({file, portraits, onPreview}: {file: Artifact; portraits: Artifact[]; onPreview: Preview}) {
+  const doc = useDocument(file);
+  const members = castMembers(doc?.value ?? null, portraits);
+  const used = new Set(members.flatMap(c => c.images));
+  return <>
+    {members.map((c, i) => <article key={i} className="cast-member">
+      <h3>{c.name}</h3>{c.notes.map((note, j) => <p key={j}>{note}</p>)}
+      <Portraits images={c.images} onPreview={onPreview}/>
+    </article>)}
+    {doc?.error && <p className="library-note">{doc.error}</p>}
+    <Portraits images={portraits.filter(f => !used.has(f))} onPreview={onPreview}/>
+  </>;
+}
+
+function Placeholder({video, active}: {video?: boolean; active: boolean}) {
+  return <span className="shot-placeholder">{active ? <>
+    <span className="thinking-mark" aria-hidden="true"><i/><i/><i/></span>
+    {video ? 'Generating video' : 'Generating keyframe'}
+  </> : video ? <><Film size={16} aria-hidden="true"/>No video yet</> : <><ImageIcon size={16} aria-hidden="true"/>No keyframe yet</>}</span>;
+}
+
+type Shot = ReturnType<typeof extractStoryboardPreviews>[number] & {dir: string; still?: Artifact; clips: Artifact[]; rest: Artifact[]};
+function ShotList({shots, generating, highlighted, onPreview}: {shots: Shot[]; generating: string[]; highlighted: string; onPreview: Preview}) {
   return <ol className="library-shots">{shots.map((shot) => {
-    const items = files.filter((file) => file.path.startsWith(prefix + shot.shotIndex + '/'));
-    const still = items.find((a) => a.name === 'first_frame.png') || items.find((a) => a.kind === 'image');
-    const clips = items.filter((a) => a.kind === 'video');
-    const rest = items.filter((a) => a !== still && a.kind !== 'video');
-    return <li key={shot.id}>
+    const {dir, still, clips, rest} = shot;
+    const makingFrame = generating.includes(dir + 'first_frame.png');
+    const makingClip = generating.includes(dir + 'video.mp4');
+    return <li key={shot.id} id={'shot:' + shot.id} tabIndex={-1} className={highlighted === shot.id ? 'shot-highlight' : undefined}>
       <h3>Shot {String(shot.shotIndex + 1).padStart(2, '0')}</h3>
       <div className="shot-previews">
-        {still ? <button className="shot-still" onClick={() => onPreview(still)} aria-label={'Preview ' + visualArtifactLabel(still)}>
+        {still && !makingFrame ? <button className="shot-still" onClick={() => onPreview(still)} aria-label={'Preview ' + visualArtifactLabel(still)}>
           <img src={mediaUrl(still)} loading="lazy" alt={'Keyframe for shot ' + (shot.shotIndex + 1)}/>
-        </button> : <span className="shot-placeholder"><ImageIcon size={16} aria-hidden="true"/>No keyframe yet</span>}
-        {clips.length === 0 ? <span className="shot-placeholder"><Film size={16} aria-hidden="true"/>No video yet</span> :
+        </button> : <Placeholder active={makingFrame}/>}
+        {!clips.length || makingClip ? <Placeholder video active={makingClip}/> :
           clips.map((clip) => <button key={clip.url} className="shot-still shot-clip" onClick={() => onPreview(clip)}
           aria-label={'Play ' + visualArtifactLabel(clip)} title={'Play ' + visualArtifactLabel(clip)}>
           <video src={mediaUrl(clip)} muted playsInline preload="metadata" aria-hidden="true"/><Play size={16}/>
@@ -220,11 +307,6 @@ function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function mediaUrl(artifact: Artifact): string {
-  const separator = artifact.url.includes('?') ? '&' : '?';
-  return `${artifact.url}${separator}updated=${encodeURIComponent(artifact.updatedAt)}`;
 }
 
 function visualArtifactLabel(artifact: Artifact): string {

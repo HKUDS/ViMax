@@ -11,6 +11,7 @@ import {
   artifactContentType,
   deleteSession,
   listSessionArtifacts,
+  nextGenerating,
   readSessionHistory,
   readSessionState,
   resolveArtifactPath,
@@ -268,7 +269,12 @@ function consumeAgentLine(line) {
       pending = null;
       rejectUnacknowledgedSteers();
     }
-    if (pending) rememberEvent(pending, event);
+    if (pending) {
+      const current = pending.generating || [];
+      const next = nextGenerating(current, event, pending.sessionId);
+      if (next !== current) pending.generating = event.generating = next;
+      rememberEvent(pending, event);
+    }
     broadcast(event);
     if (event.type === 'session') {
       activeSessionId = event.session?.active_session_id || activeSessionId;

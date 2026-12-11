@@ -370,7 +370,7 @@ class ViMaxAdapters:
             if _idea_mode_ready(checklist):
                 idea_pipeline = Idea2VideoPipeline(chat_model=chat_model, image_generator=image_generator, video_generator=video_generator, working_dir=str(working_dir / "idea2video"), num_image_candidates=num_image_candidates, aspect_ratio=aspect_ratio)
                 with _suppress_pipeline_output():
-                    final_video = await idea_pipeline(idea=str(session.get("idea", "")), user_requirement=str(session.get("user_requirement", "")), style=str(session.get("style", "")), quiet=True, progress=_pipeline_progress(runtime, session_id))
+                    final_video = await idea_pipeline(idea=str(session.get("idea", "")), user_requirement=str(session.get("user_requirement", "")), style=str(session.get("style", "")), quiet=True, progress=_pipeline_progress(runtime, session_id, workflow="idea2video"))
                 self.session_index.update_stage(session_id, "rendered", "Final video rendered")
                 payload = {"session_id": session_id, "render_mode": "idea2video", "render_started": True, "render_completed": True, "final_video_path": str(Path(final_video).relative_to(self.workspace_root)), "missing": []}
                 _write_render_status(working_dir, status="rendered", payload=payload)
@@ -381,7 +381,7 @@ class ViMaxAdapters:
                 characters = _load_characters(script_dir / "characters.json")
                 pipeline = Script2VideoPipeline(chat_model=chat_model, image_generator=image_generator, video_generator=video_generator, working_dir=str(script_dir), num_image_candidates=num_image_candidates, aspect_ratio=aspect_ratio)
                 with _suppress_pipeline_output():
-                    final_video = await pipeline(script=script_text, user_requirement=str(session.get("user_requirement", "")), style=str(session.get("style", "")), characters=characters, quiet=True, progress=_pipeline_progress(runtime, session_id))
+                    final_video = await pipeline(script=script_text, user_requirement=str(session.get("user_requirement", "")), style=str(session.get("style", "")), characters=characters, quiet=True, progress=_pipeline_progress(runtime, session_id, workflow="script2video"))
                 self.session_index.update_stage(session_id, "rendered", "Final video rendered")
                 payload = {"session_id": session_id, "render_mode": "script2video", "render_started": True, "render_completed": True, "final_video_path": str(Path(final_video).relative_to(self.workspace_root)), "missing": []}
                 _write_render_status(working_dir, status="rendered", payload=payload)
@@ -390,7 +390,7 @@ class ViMaxAdapters:
                 novel_dir = working_dir / "novel2video"
                 pipeline = _build_novel_render_pipeline(novel_dir, chat_model, image_generator, video_generator, num_image_candidates=num_image_candidates, aspect_ratio=aspect_ratio)
                 with _suppress_pipeline_output():
-                    render_result = await pipeline.render_video_artifacts(style=str(session.get("style", "")), user_requirement=str(session.get("user_requirement", "")), quiet=True, progress=_pipeline_progress(runtime, session_id))
+                    render_result = await pipeline.render_video_artifacts(style=str(session.get("style", "")), user_requirement=str(session.get("user_requirement", "")), quiet=True, progress=_pipeline_progress(runtime, session_id, workflow="novel2video"))
                 scene_videos_dir = Path(render_result["scene_videos_dir"])
                 self.session_index.update_stage(session_id, "novel_scene_rendered", "Novel scene videos rendered")
                 payload = {
@@ -544,13 +544,15 @@ def _llm_request_timeout_seconds() -> float:
         return 300.0
 
 
-def _pipeline_progress(runtime: ToolRuntimeContext | None, session_id: str, *, scene_index: int | None = None):
+def _pipeline_progress(runtime: ToolRuntimeContext | None, session_id: str, *, scene_index: int | None = None, workflow: str | None = None):
     if runtime is None:
         return None
 
     def emit(stage: str, message: str, metadata: dict[str, Any] | None = None) -> None:
         payload = dict(metadata or {})
         payload["session_id"] = session_id
+        if workflow is not None:
+            payload["workflow"] = workflow
         if scene_index is not None:
             payload["scene_index"] = scene_index
         runtime.emit_progress(message, stage=stage, metadata=payload)

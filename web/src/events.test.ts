@@ -2,6 +2,14 @@ import {describe, expect, it} from 'vitest';
 import {applyAgentEvent, appendLocalUser, composeAgentPrompt, createChatState, humanize} from './events';
 
 describe('agent event mapping', () => {
+  it('restores active shot slots independently of replay and clears them on stop or completion', () => {
+    const live = {text: 'render', events: [], generating: ['a', 'b']};
+    const s = applyAgentEvent(createChatState(), {type: 'workspace_snapshot', live});
+    expect(s.generating).toEqual(['a', 'b']);
+    for (const event of [{type: 'bridge_status', status: 'stopped'}, {type: 'error'}, {type: 'done'}]) {
+      expect(applyAgentEvent(s, event).generating).toEqual([]);
+    }
+  });
   it('replaces stale UI with history and one live turn on every reconnect', () => {
     const snapshot = {type: 'workspace_snapshot', messages: [], live: {
       text: 'plan a scene',

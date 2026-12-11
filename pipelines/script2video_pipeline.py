@@ -352,6 +352,8 @@ class Script2VideoPipeline:
             _emit_render_progress(progress, "frame_exists", f"First frame for shot {first_shot_idx} already exists", {"camera_idx": camera.idx, "shot_idx": first_shot_idx, "frame_type": "first_frame", "path": first_shot_ff_path})
 
         else:
+            if camera.parent_shot_idx is not None:
+                await self.frame_events[camera.parent_shot_idx]["first_frame"].wait()
             print(f"🖼️ Starting first_frame generation for shot {first_shot_idx}...")
             _emit_render_progress(progress, "frame_start", f"Generating first frame for shot {first_shot_idx}", {"camera_idx": camera.idx, "shot_idx": first_shot_idx, "frame_type": "first_frame"})
             available_image_path_and_text_pairs = []
@@ -366,7 +368,6 @@ class Script2VideoPipeline:
             if camera.parent_shot_idx is not None:
                 # generate the first_frame based on the transition video
                 parent_shot_idx = camera.parent_shot_idx
-                await self.frame_events[parent_shot_idx]["first_frame"].wait()
                 parent_shot_ff_path = os.path.join(self.working_dir, "shots", f"{parent_shot_idx}", "first_frame.png")
                 transition_video_path = os.path.join(self.working_dir, "shots", f"{first_shot_idx}", f"transition_video_from_shot_{parent_shot_idx}.mp4")
 

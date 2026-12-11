@@ -1,13 +1,14 @@
 import type {AgentEvent, ChatState, Message} from './types';
 
 export function createChatState(messages: Message[] = []): ChatState {
-  return {messages, busy: false, turnId: '', promptTokens: 0};
+  return {messages, busy: false, turnId: '', promptTokens: 0, generating: []};
 }
 
 export function appendLocalUser(state: ChatState, text: string): ChatState {
   return {
     ...state,
     busy: true,
+    generating: [],
     turnId: '',
     messages: [...state.messages, {id: `local-user-${Date.now()}`, role: 'user', text}],
   };
@@ -21,12 +22,13 @@ export function composeAgentPrompt(text: string, workspaceUploads: string[] = []
 }
 
 export function applyAgentEvent(state: ChatState, event: AgentEvent): ChatState {
+  if (event.generating) state = {...state, generating: event.generating};
   const turnId = event.turn_id || state.turnId || `turn-${Date.now()}`;
   switch (event.type) {
     case 'workspace_snapshot': {
       const base = createChatState(event.messages || []);
       return event.live
-        ? event.live.events.reduce(applyAgentEvent, {...appendLocalUser(base, event.live.text), turnId: event.live.turnId || ''})
+        ? {...event.live.events.reduce(applyAgentEvent, {...appendLocalUser(base, event.live.text), turnId: event.live.turnId || ''}), generating: event.live.generating || []}
         : base;
     }
     case 'user_message':
@@ -91,6 +93,7 @@ export function applyAgentEvent(state: ChatState, event: AgentEvent): ChatState 
     case 'error':
       return {
         ...state,
+        generating: [],
         busy: false,
         messages: [...state.messages, {id: `error-${turnId}-${Date.now()}`, role: 'error', text: event.message || 'Unknown agent error'}],
       };
@@ -99,12 +102,13 @@ export function applyAgentEvent(state: ChatState, event: AgentEvent): ChatState 
       const messages = !hasAssistant && event.assistant
         ? [...state.messages, {id: `assistant-${turnId}`, role: 'assistant' as const, text: event.assistant}]
         : state.messages;
-      return {...state, messages, busy: false};
+      return {...state, messages, busy: false, generating: []};
     }
     case 'bridge_status':
       if (event.status !== 'error' && event.status !== 'stopped') return state;
       return {
         ...state,
+        generating: [],
         busy: false,
         messages: state.messages.map((message) => message.role === 'activity' && message.status === 'running'
           ? {...message, status: 'error', stage: 'interrupted', text: event.message || 'Generation stopped'}

@@ -5,6 +5,31 @@ const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mov']);
 const TEXT_EXTENSIONS = new Set(['.txt', '.md', '.json']);
 
+// Keep active slots separately from the bounded chat replay, which coalesces progress messages.
+export function nextGenerating(current, event, sessionId) {
+  if (event.type === 'error' || (event.type === 'tool_result' && event.tool_result?.name === 'vimax_render_video')) {
+    return current.length ? [] : current;
+  }
+  if (event.type !== 'tool_progress' || event.tool?.name !== 'vimax_render_video') return current;
+  const m = event.progress?.metadata;
+  const index = n => Number.isSafeInteger(n) && n >= 0;
+  if (m?.session_id !== sessionId || !index(m.shot_idx)) return current;
+  let dir;
+  if (m.workflow === 'script2video') dir = 'script2video';
+  else if (m.workflow === 'idea2video' && index(m.scene_idx)) dir = 'idea2video/scene_' + m.scene_idx;
+  else if (m.workflow === 'novel2video' && index(m.event_idx) && index(m.scene_idx)) dir = 'novel2video/videos/event_' + m.event_idx + '/scene_' + m.scene_idx;
+  else return current;
+  const stage = event.progress.stage;
+  let file;
+  if (m.frame_type === 'first_frame' && ['frame_start', 'frame_done', 'frame_exists'].includes(stage)) file = 'first_frame.png';
+  else if (['video_clip_start', 'video_clip_done', 'video_clip_exists'].includes(stage)) file = 'video.mp4';
+  else return current;
+  const key = dir + '/shots/' + m.shot_idx + '/' + file;
+  const started = stage.endsWith('_start');
+  if (started === current.includes(key)) return current;
+  return started ? [...current, key] : current.filter(path => path !== key);
+}
+
 export async function readSessionState(repoRoot) {
   const fallback = {activeSessionId: '', sessions: []};
   try {
@@ -159,6 +184,7 @@ function displayUserInput(value) {
 export async function listSessionArtifacts(repoRoot, sessionId) {
   const sessionRoot = resolveSessionRoot(repoRoot, sessionId);
   const artifacts = [];
+  let otherFiles = 0;
 
   async function walk(directory) {
     let entries;
@@ -168,10 +194,12 @@ export async function listSessionArtifacts(repoRoot, sessionId) {
       return;
     }
     for (const entry of entries) {
-      if (artifacts.length >= 400 || entry.name.startsWith('.')) continue;
+      if (entry.name.startsWith('.')) continue;
       const absolute = path.join(directory, entry.name);
+      const relativePath = path.relative(sessionRoot, absolute).split(path.sep).join('/');
+      const workflow = /^(idea2video|script2video|novel2video)(?:\/|$)/.test(relativePath);
       if (entry.isDirectory()) {
-        await walk(absolute);
+        if (workflow || otherFiles < 400) await walk(absolute);
         continue;
       }
       if (!entry.isFile()) continue;
@@ -184,8 +212,15 @@ export async function listSessionArtifacts(repoRoot, sessionId) {
             ? 'document'
             : null;
       if (!kind) continue;
+      // Intermediate candidates must not crowd later scenes out of the storyboard.
+      const libraryFile = workflow && (
+        /^(storyboard|camera_tree|characters|novel_characters_after_event_\d+|(?:first|last)_frame_selector_output)\.json$/.test(entry.name)
+        || (kind === 'image' && relativePath.includes('/character_portraits/'))
+        || (kind !== 'document' && /\/shots\/\d+\/(first_frame|video)\.[^.]+$/i.test(relativePath))
+      );
+      if (!libraryFile && otherFiles >= 400) continue;
       const info = await stat(absolute);
-      const relativePath = path.relative(sessionRoot, absolute).split(path.sep).join('/');
+      if (!libraryFile) otherFiles++;
       artifacts.push({
         path: relativePath,
         name: entry.name,

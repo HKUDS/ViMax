@@ -462,6 +462,7 @@ export default function App() {
         key={selectedSessionId}
         open={panelOpen && workspaceView === 'workspace'}
         artifacts={artifacts}
+        generating={chat.generating}
         onClose={() => setPanelPreference(false)}
       />
       <DeleteProjectDialog

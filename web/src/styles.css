@@ -3081,8 +3081,45 @@ html[data-theme='dark'] .storyboard-panel > footer button:hover:not(:disabled) {
 .project-library > header { min-height: 54px; padding: 10px 14px 4px; border-bottom: 0; }
 .project-library > header strong { font-size: 15px; }
 .project-library { color: var(--ink); }
+.project-library.is-open.is-expanded { position: fixed; inset: 0; z-index: 80; width: 100%; height: 100dvh; border: 0; transform: none; transition: none; }
+.app-shell:has(> .project-library.is-expanded) > :not(.project-library) { visibility: hidden; }
+.project-library > header > .library-actions { flex-direction: row; align-items: center; }
+.library-scene h2, .library-cast h2, .contact-sheet h2 { margin: 0 0 10px; font-size: 14px; }
+.contact-sheet { margin-bottom: 16px; }
+.contact-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
+.contact-tile { position: relative; display: grid; place-items: center; min-width: 0; padding: 0; aspect-ratio: 16/9; overflow: hidden;
+  color: var(--muted); background: var(--surface-soft); border: 0; border-radius: 0; cursor: pointer; }
+.contact-tile:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; z-index: 1; }
+.contact-tile img { width: 100%; height: 100%; object-fit: contain; position: absolute; inset: 0; }
+.contact-tile small { position: absolute; bottom: 2px; left: 2px; padding: 1px 3px; background: rgb(20 22 24 / 80%); color: white; font-size: 10px; }
+.contact-tile:hover img { opacity: .75; }
+.library-shots > li.shot-highlight { outline: 2px solid var(--ink); outline-offset: 4px; border-radius: 3px; background: var(--surface-soft); }
+.library-cast, .library-scene + .library-scene { padding-bottom: 12px; }
+.library-scene + .library-scene, .library-cast + .library-scene { padding-top: 14px; border-top: 1px solid var(--line); }
+.cast-member { margin-bottom: 12px; }
+.cast-member h3 { font-size: 13px; margin: 0 0 4px; }
+.cast-member p, .graph-inspector p { font-size: 13px; line-height: 1.5; margin: 4px 0; overflow-wrap: anywhere; }
+.cast-portraits { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(90px, 100%), 1fr)); gap: 6px; margin-block: 6px; }
+.project-library.is-expanded .library-scroll { width: min(100%, 1300px); margin-inline: auto; }
+@media (min-width: 760px) {
+  .project-library.is-expanded .library-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+  .project-library.is-expanded .library-shots > li { padding: 0; margin: 0; border: none; }
+}
+.shot-graph { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.graph-summary { padding: 8px 14px; color: var(--muted); font-size: 12px; }
+.graph-canvas { flex: 1; min-height: 0; background: var(--surface); }
+.graph-canvas .react-flow { --xy-background-pattern-dots-color: var(--line-strong); --xy-edge-stroke: var(--muted);
+  --xy-controls-button-background-color: var(--surface); --xy-controls-button-color: var(--ink);
+  --xy-controls-button-border-color: var(--line); --xy-controls-button-background-color-hover: var(--surface-soft); }
+.graph-canvas .react-flow__node.shot-graph-node { display: grid; align-content: center; gap: 3px; width: 182px; height: 78px; padding: 9px 12px;
+  text-align: left; font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 6px; cursor: pointer; }
+.shot-graph-node small, .shot-graph-node span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shot-graph-node .react-flow__handle { background: var(--muted); border-color: var(--surface); }
+.graph-inspector { max-height: 32%; overflow: auto; padding: 8px 14px; border-top: 1px solid var(--line); }
+.graph-inspector header { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
+.graph-inspector small { display: block; color: var(--muted); }
 .library-switch {
-  display: flex; align-items: center; flex: none; gap: 4px; padding: 6px 14px 11px;
+  display: flex; flex-wrap: wrap; align-items: center; flex: none; gap: 4px; padding: 6px 12px 11px;
   border-bottom: 1px solid var(--line);
 }
 .library-switch button { height: 28px; padding: 0 9px; }

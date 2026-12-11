@@ -2,9 +2,23 @@ import {mkdtemp, mkdir, readFile, stat, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {afterEach, describe, expect, it} from 'vitest';
-import {deleteSession, listSessionArtifacts, readSessionHistory, readSessionState, resolveArtifactPath, storeWorkspaceUpload} from './server-lib.mjs';
+import {deleteSession, listSessionArtifacts, nextGenerating, readSessionHistory, readSessionState, resolveArtifactPath, storeWorkspaceUpload} from './server-lib.mjs';
 
 const roots = [];
+
+it('tracks concurrent generation by workflow, scene, shot and media type', () => {
+  const step = (current, stage, m = {}) => nextGenerating(current, {type: 'tool_progress', tool: {name: 'vimax_render_video'},
+    progress: {stage, metadata: {session_id: 'p', workflow: 'idea2video', scene_idx: 1, shot_idx: 0, frame_type: 'first_frame', ...m}}}, 'p');
+  const frames = step([], 'frame_start');
+  expect(step(frames, 'video_clip_waiting_for_frames')).toBe(frames);
+  expect(step(frames, 'frame_start', {frame_type: 'last_frame'})).toBe(frames);
+  expect(step(frames, 'frame_start', {session_id: 'other'})).toBe(frames);
+  const both = step(frames, 'video_clip_start', {scene_idx: 2});
+  expect(both).toEqual(['idea2video/scene_1/shots/0/first_frame.png', 'idea2video/scene_2/shots/0/video.mp4']);
+  expect(step(both, 'frame_done')).toEqual([both[1]]);
+  expect(step([], 'video_clip_start', {workflow: 'novel2video', event_idx: 3})).toEqual(['novel2video/videos/event_3/scene_1/shots/0/video.mp4']);
+  expect(nextGenerating(both, {type: 'tool_result', tool_result: {name: 'vimax_render_video', ok: false}}, 'p')).toEqual([]);
+});
 
 afterEach(async () => {
   const {rm} = await import('node:fs/promises');
@@ -77,6 +91,23 @@ describe('web bridge state', () => {
     const artifacts = await listSessionArtifacts(root, 'session-1');
     expect(artifacts[0]).toMatchObject({kind: 'image', name: 'first_frame.png'});
     expect(() => resolveArtifactPath(root, 'session-1', '../../secrets')).toThrow(/escapes/);
+  });
+
+  it('keeps all storyboard previews when other artifacts exceed the listing limit', async () => {
+    const root = await fixture();
+    const dir = path.join(root, '.working_dir', 'session-1');
+    const scratch = path.join(dir, 'candidates');
+    await mkdir(scratch);
+    await Promise.all(Array.from({length: 402}, (_, i) => writeFile(path.join(scratch, i + '.png'), 'x')));
+    const scene = path.join(dir, 'idea2video', 'scene_2');
+    await mkdir(path.join(scene, 'shots', '0'), {recursive: true});
+    await writeFile(path.join(scene, 'storyboard.json'), '[]');
+    await writeFile(path.join(scene, 'shots', '0', 'first_frame.png'), 'x');
+    const artifacts = await listSessionArtifacts(root, 'session-1');
+    expect(artifacts.filter(a => a.path.startsWith('candidates/'))).toHaveLength(400);
+    expect(artifacts.map(a => a.path)).toEqual(expect.arrayContaining([
+      'idea2video/scene_2/storyboard.json', 'idea2video/scene_2/shots/0/first_frame.png',
+    ]));
   });
 
   it('stores uploads inside the session without overwriting matching names', async () => {

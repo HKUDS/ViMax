@@ -23,6 +23,7 @@ from interfaces import (
 from tenacity import retry
 
 from utils.text import safe_path_component
+from pipelines.script2video_pipeline import _scoped_progress
 
 
 
@@ -463,7 +464,7 @@ class Novel2MoviePipeline:
                     characters=scene.characters,
                     character_portraits_registry=character_portraits_registry,
                     quiet=quiet,
-                    progress=progress,
+                    progress=_scoped_progress(progress, event_idx=event.index, scene_idx=scene.idx),
                 )
                 scene_video_dirs.append(scene_video_dir)
                 _emit_text_plan_progress(progress, "novel_scene_render_done", "Rendered novel scene video", {"event_idx": event.index, "scene_idx": scene.idx, "path": scene_video_dir})

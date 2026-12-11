@@ -59,7 +59,8 @@ export type Message = {
 export type AgentEvent = {
   id?: string;
   messages?: Message[];
-  live?: {text: string; turnId?: string; events: AgentEvent[]} | null;
+  live?: {text: string; turnId?: string; events: AgentEvent[]; generating?: string[]} | null;
+  generating?: string[];
   type?: string;
   turn_id?: string;
   delta?: string;
@@ -91,6 +92,7 @@ export type AgentEvent = {
 };
 
 export type ChatState = {
+  generating: string[];
   messages: Message[];
   busy: boolean;
   turnId: string;
