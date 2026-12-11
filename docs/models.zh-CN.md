@@ -6,7 +6,7 @@ Agent、TUI 和 Web UI 从当前工作区读取 `configs/agent.local.yaml`。在
 
 ## 配置工作区
 
-下面的例子用云雾（Yunwu）进行叙事规划和关键帧生成，用 OpenRouter 生成视频。H3 Max 需要包含该适配器的 ViMax 版本；如果安装的是 PyPI v1.2.0，请从 GitHub 源码运行。
+下面的例子用云雾（Yunwu）进行叙事规划和关键帧生成，用 OpenRouter 生成视频。ViMax 1.3.0 及后续版本支持 H3 Max。
 
 ```yaml
 llm:

@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/Python-3.12-00d9ff?style=flat-square&logo=python&logoColor=white&labelColor=1a1a2e">
 	<a href="https://github.com/astral-sh/uv"><img src="https://img.shields.io/badge/uv-Ready-ff6b6b?style=flat-square&logo=uv&logoColor=white&labelColor=1a1a2e"></a>
 	<img src="https://img.shields.io/badge/License-MIT-4ecdc4?style=flat-square&logo=opensourceinitiative&logoColor=white" alt="MIT License">
-    <a href="https://github.com/HKUDS/ViMax/releases/tag/v1.2.0"><img src="https://img.shields.io/badge/Version-v1.2.0-2563eb?style=flat-square&labelColor=1a1a2e" alt="ViMax v1.2.0"></a>
+    <a href="https://github.com/HKUDS/ViMax/releases/tag/v1.3.0"><img src="https://img.shields.io/badge/Version-v1.3.0-2563eb?style=flat-square&labelColor=1a1a2e" alt="ViMax v1.3.0"></a>
     <a href='https://www.youtube.com/@AI-Creator-is-here'><img src='https://img.shields.io/badge/YouTube-ff0000?style=flat-square&logo=youtube&logoColor=white&labelColor=1a1a2e' /></a>
     <a href='https://arxiv.org/abs/2606.07649'><img src='https://img.shields.io/badge/arXiv-2606.07649-b31b1b?style=flat-square&logo=arxiv&logoColor=white&labelColor=1a1a2e' /></a>
   </p>
@@ -42,7 +42,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## News
 
-- **2026-12-11** 🚀 **ViMax Workspace update:** Switch models and aspect ratios from chat, steer the agent mid-turn, and review scripts and storyboards side by side with the conversation. Edit a shot prompt and regenerate just its keyframe or clip. This update also adds a scripting CLI, opt-in Bash and prompt skills, and support for Nano Banana 3, HappyWan, and MiniMax M4.
+- **2026-12-11** 🚀 **ViMax 1.3.0:** Switch models and aspect ratios from chat, steer the agent mid-turn, and review scripts and storyboards side by side with the conversation. Edit a shot prompt and regenerate just its keyframe or clip. This update also adds a scripting CLI, opt-in Bash and prompt skills, and support for Nano Banana 3, HappyWan, and MiniMax M4.
 - **2026-12-06** 🎬 Added **MiniMax H3 Max** for text-to-video and image-to-video generation, with optional first and last keyframes.
 - **2026-07-20** 🚀 **ViMax v1.2.0** introduces the Web UI with named projects, Agent Loop conversations, artifact and storyboard previews, render checkpoints, file uploads, provider settings, and dark mode.
 - **2026-07-17** 🎬 OpenRouter GPT Image 2 image generation and Seedance 2.0 Fast video generation support added.

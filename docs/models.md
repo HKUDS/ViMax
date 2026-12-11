@@ -6,7 +6,7 @@ The agent, TUI, and Web UI read `configs/agent.local.yaml` from the workspace. R
 
 ## Configure a workspace
 
-This example uses Yunwu for planning and keyframes, and OpenRouter for video. H3 Max requires a ViMax version that includes its adapter; use the GitHub checkout if you installed PyPI v1.2.0.
+This example uses Yunwu for planning and keyframes, and OpenRouter for video. H3 Max is supported in ViMax 1.3.0 and later.
 
 ```yaml
 llm:
