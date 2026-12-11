@@ -42,6 +42,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## News
 
+- **2026-12-11** 🚀 **ViMax Workspace update:** Switch models and aspect ratios from chat, steer the agent mid-turn, and review scripts and storyboards side by side with the conversation. Edit a shot prompt and regenerate just its keyframe or clip. This update also adds a scripting CLI, opt-in Bash and prompt skills, and support for Nano Banana 3, HappyWan, and MiniMax M4.
 - **2026-12-06** 🎬 Added **MiniMax H3 Max** for text-to-video and image-to-video generation, with optional first and last keyframes.
 - **2026-07-20** 🚀 **ViMax v1.2.0** introduces the Web UI with named projects, Agent Loop conversations, artifact and storyboard previews, render checkpoints, file uploads, provider settings, and dark mode.
 - **2026-07-17** 🎬 OpenRouter GPT Image 2 image generation and Seedance 2.0 Fast video generation support added.
@@ -93,7 +94,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 ## Web UI
 
 <div align="center">
-  <img src="assets/vimax-web-ui.png" width="100%" alt="ViMax's empty chat workspace with a centered input for a video idea, script, or novel">
+  <img src="assets/vimax-web-ui.png" width="680" alt="ViMax's empty chat workspace in dark mode, with a centered input for a video idea, script, or novel">
 </div>
 
 Chat with ViMax, inspect project artifacts, browse storyboards shot by shot, and track rendering in the browser.

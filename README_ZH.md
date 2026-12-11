@@ -43,6 +43,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## 动态
 
+- **2026-12-11** 🚀 **ViMax 工作区更新：** 在聊天中切换模型和画幅，随时补充指令；对话时可在侧栏查看剧本与分镜，修改单个镜头的提示词，只重新生成该镜头的关键帧或视频。新增脚本化 CLI、可选的 Bash 工具与提示词技能，并接入 Nano Banana 3、HappyWan 和 MiniMax M4。
 - **2026-12-06** 🎬 新增 **MiniMax H3 Max** 视频模型，支持文生视频和图生视频，可指定首尾关键帧。
 - **2026-07-20** 🚀 **ViMax v1.2.0** 发布 Web UI，支持命名项目、Agent Loop 对话、产物与分镜预览、渲染检查点、文件上传、供应商设置和深色模式。
 - **2026-07-17** 🎬 新增 OpenRouter GPT Image 2 图像生成与 Seedance 2.0 Fast 视频生成支持。
@@ -88,7 +89,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 ## Web UI
 
 <div align="center">
-  <img src="assets/vimax-web-ui.png" width="100%" alt="ViMax 空白对话工作区，可在居中的输入栏从创意、剧本或小说开始制作视频">
+  <img src="assets/vimax-web-ui.png" width="680" alt="深色模式下的 ViMax 空白对话工作区，可在居中的输入栏从创意、剧本或小说开始制作视频">
 </div>
 
 在浏览器中与 ViMax 对话，查看项目产物、逐镜预览分镜并跟踪渲染进度。
