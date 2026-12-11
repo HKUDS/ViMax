@@ -301,7 +301,7 @@ export default function App() {
   }
 
   const contextPercent = Math.min(100, Math.round((chat.promptTokens / CONTEXT_TARGET) * 100));
-  const hasConversation = chat.messages.length > 0;
+  const hasConversation = chat.messages.length > 0 || chat.busy;
 
   return (
     <div className="app-shell">
@@ -326,7 +326,7 @@ export default function App() {
         onDelete={setPendingDelete}
       />
 
-      <main className="workspace-main">
+      <main className={`workspace-main${workspaceView === 'workspace' && !hasConversation ? ' is-welcome' : ''}`}>
         {workspaceView === 'workspace' && <div aria-hidden="true" className={'chat-dot-field' + (hasConversation ? ' is-reading' : '')}/>}
         {workspaceView === 'workspace' ? (
           <div className="workspace-utility-bar">

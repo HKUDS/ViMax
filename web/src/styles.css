@@ -452,17 +452,26 @@ html[data-theme='dark'] .chat-dot-field { --dot-tone: 195 211 222; --dot-base: .
   scrollbar-color: #d5dae0 transparent;
 }
 
+.workspace-main.is-welcome {
+  justify-content: safe center;
+  padding-block: 52px 36px;
+  overflow-y: auto;
+}
+
+.is-welcome .conversation {
+  flex: none;
+  overflow: visible;
+}
+
 .empty-state {
   -webkit-user-select: none;
   user-select: none;
   display: flex;
   width: min(760px, calc(100% - 40px));
-  min-height: 100%;
   align-items: center;
   justify-content: center;
   flex-direction: column;
   margin: 0 auto;
-  padding: 32px 0 120px;
   animation: empty-in 420ms ease both;
 }
 
@@ -712,6 +721,7 @@ html[data-theme='dark'] .chat-dot-field { --dot-tone: 195 211 222; --dot-base: .
 }
 
 .composer-zone {
+  --composer-gutter: 20px;
   position: absolute;
   z-index: 10;
   right: 0;
@@ -720,9 +730,23 @@ html[data-theme='dark'] .chat-dot-field { --dot-tone: 195 211 222; --dot-base: .
   display: flex;
   align-items: center;
   flex-direction: column;
-  padding: 28px 20px 20px;
+  padding: 28px var(--composer-gutter) 20px;
   pointer-events: none;
   background: transparent;
+}
+
+.is-welcome .composer-zone {
+  position: relative;
+  margin-top: 24px;
+  padding-block: 0;
+}
+
+.is-welcome .slash-command-menu {
+  position: absolute;
+  bottom: 100%;
+  width: min(780px, calc(100% - 2 * var(--composer-gutter)));
+  max-height: 40dvh;
+  overflow-y: auto;
 }
 
 .composer,
@@ -2919,7 +2943,6 @@ html[data-theme='dark'] .storyboard-panel > footer button:hover:not(:disabled) {
 
   .empty-state {
     width: calc(100% - 32px);
-    padding-bottom: 148px;
   }
 
   .empty-state-logo {
@@ -2932,7 +2955,8 @@ html[data-theme='dark'] .storyboard-panel > footer button:hover:not(:disabled) {
   }
 
   .composer-zone {
-    padding: 24px 10px 10px;
+    --composer-gutter: 10px;
+    padding: 24px var(--composer-gutter) 10px;
   }
 
   .artifact-panel.is-open,
