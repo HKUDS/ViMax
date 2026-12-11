@@ -70,16 +70,21 @@ function ShotList({board, files, onPreview}: {board: Artifact; files: Artifact[]
   const prefix = board.path.slice(0, -board.name.length) + 'shots/';
   return <ol className="library-shots">{shots.map((shot) => {
     const items = files.filter((file) => file.path.startsWith(prefix + shot.shotIndex + '/'));
-    const lead = items.find((a) => a.name === 'first_frame.png') || items.find((a) => a.kind === 'image') || items.find((a) => a.kind === 'video');
-    const rest = items.filter((a) => a !== lead);
+    const still = items.find((a) => a.name === 'first_frame.png') || items.find((a) => a.kind === 'image');
+    const clips = items.filter((a) => a.kind === 'video');
+    const rest = items.filter((a) => a !== still && a.kind !== 'video');
     return <li key={shot.id}>
-      <div className="shot-overview">
-      {lead && <button className="shot-still" onClick={() => onPreview(lead)} aria-label={'Preview ' + visualArtifactLabel(lead)}>
-        {lead.kind === 'video' ? <><video src={mediaUrl(lead)} muted playsInline preload="metadata"/><Play size={20}/></> :
-          <img src={mediaUrl(lead)} loading="lazy" alt={'Keyframe for shot ' + (shot.shotIndex + 1)}/>}
-      </button>}
-      <div><h3>Shot {String(shot.shotIndex + 1).padStart(2, '0')}</h3><p>{shot.description}</p></div>
-      </div>
+      <h3>Shot {String(shot.shotIndex + 1).padStart(2, '0')}</h3>
+      {(still || clips.length > 0) && <div className="shot-previews">
+        {still && <button className="shot-still" onClick={() => onPreview(still)} aria-label={'Preview ' + visualArtifactLabel(still)}>
+          <img src={mediaUrl(still)} loading="lazy" alt={'Keyframe for shot ' + (shot.shotIndex + 1)}/>
+        </button>}
+        {clips.map((clip) => <button key={clip.url} className="shot-still shot-clip" onClick={() => onPreview(clip)}
+          aria-label={'Play ' + visualArtifactLabel(clip)} title={'Play ' + visualArtifactLabel(clip)}>
+          <video src={mediaUrl(clip)} muted playsInline preload="metadata" aria-hidden="true"/><Play size={16}/>
+        </button>)}
+      </div>}
+      <p>{shot.description}</p>
       {rest.length > 0 && <details className="shot-assets"><summary><ChevronRight size={14}/>Shot files <small>{rest.length}</small></summary>
         {rest.map((file) => <FileItem key={file.url} file={file} onPreview={onPreview}/>)}
       </details>}
