@@ -5,10 +5,10 @@ from tenacity import retry, stop_after_attempt
 
 from langchain.chat_models.base import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.output_parsers import PydanticOutputParser
 from interfaces import CharacterInScene, ShotDescription, ShotBriefDescription
 
 from utils.retry import after_func
+from utils.structured_output import ainvoke_structured_output
 
 
 
@@ -192,20 +192,27 @@ class StoryboardArtist:
         script_str = script.strip()
         characters_str = "\n".join([f"Character {index}: {char}" for index, char in enumerate(characters)])
         user_requirement_str = user_requirement.strip() if user_requirement else ""
+        human_message = (
+            'human',
+            human_prompt_template_design_storyboard.format(
+                script_str=script_str,
+                characters_str=characters_str,
+                user_requirement_str=user_requirement_str,
+            ),
+        )
 
-        parser = PydanticOutputParser(pydantic_object=StoryboardResponse)
-        messages = [
-            ('system', system_prompt_template_design_storyboard.format(format_instructions=parser.get_format_instructions())),
-            ('human', human_prompt_template_design_storyboard.format(script_str=script_str, characters_str=characters_str, user_requirement_str=user_requirement_str)),
-        ]
-        chain = self.chat_model | parser
         response: StoryboardResponse = await asyncio.wait_for(
-            chain.ainvoke(messages),
+            ainvoke_structured_output(
+                self.chat_model,
+                StoryboardResponse,
+                lambda format_instructions: [
+                    ('system', system_prompt_template_design_storyboard.format(format_instructions=format_instructions)),
+                    human_message,
+                ],
+            ),
             timeout=retry_timeout,
         )
-        storyboard = response.storyboard
-
-        return storyboard
+        return response.storyboard
 
 
 
@@ -217,26 +224,25 @@ class StoryboardArtist:
         characters: List[CharacterInScene],
         retry_timeout: int = 150,
     ) -> ShotDescription:
-        parser = PydanticOutputParser(pydantic_object=VisDescDecompositionResponse)
         prompt_template = ChatPromptTemplate.from_messages(
             [
                 ('system', system_prompt_template_decompose_visual_description),
                 ('human', human_prompt_template_decompose_visual_description),
             ]
         )
-        chain = prompt_template | self.chat_model | parser
 
         visual_desc = shot_brief_desc.visual_desc.strip()
-
         characters_str = "\n".join([f"{char.identifier_in_scene}: (static) {char.static_features}; (dynamic) {char.dynamic_features}" for char in characters])
 
         decomposition: VisDescDecompositionResponse = await asyncio.wait_for(
-            chain.ainvoke(
-                input={
-                    "format_instructions": parser.get_format_instructions(),
-                    "visual_desc": visual_desc,
-                    "characters_str": characters_str,
-                },
+            ainvoke_structured_output(
+                self.chat_model,
+                VisDescDecompositionResponse,
+                lambda format_instructions: prompt_template.format_messages(
+                    format_instructions=format_instructions,
+                    visual_desc=visual_desc,
+                    characters_str=characters_str,
+                ),
             ),
             timeout=retry_timeout,
         )
