@@ -159,6 +159,22 @@ class SessionIndex:
         return dict(data["sessions"][normalized])
 
     @_synchronized
+    def set_aspect_ratio(self, session_id: str, ratio: str) -> None:
+        from .framing import check_ratio
+
+        data = self.load()
+        record = data["sessions"][self._normalize_session_id(session_id)]
+        if ratio == record.get("aspect_ratio", "16:9"):
+            return
+        check_ratio(ratio, self.workspace_root)
+        root = self.working_dir(session_id)
+        for workflow in ("idea2video", "script2video", "novel2video"):
+            if any(p.suffix.lower() in {".mp4", ".png", ".jpg", ".webp"} for p in (root / workflow).rglob("*")):
+                raise ValueError("This project already has rendered media. Choose a new project to change its aspect ratio.")
+        record["aspect_ratio"] = ratio
+        self.save(data)
+
+    @_synchronized
     def update_stage(self, session_id: str, stage: str, summary: str = "") -> None:
         data = self.load()
         record = data.get("sessions", {}).get(session_id)

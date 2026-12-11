@@ -1,0 +1,22 @@
+{
+  "profiles": {
+    "widePortrait": ["16:9", "9:16"],
+    "six": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+    "seedance": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "9:21"]
+  },
+  "image": {
+    "openrouter.ai/openai/gpt-image-2": "six",
+    "generativelanguage.googleapis.com/gemini-2.5-flash-image": "six",
+    "yunwu.ai/gemini-2.5-flash-image": "six",
+    "generativelanguage.googleapis.com/gemini-3.1-flash-lite-image": "six",
+    "yunwu.ai/gemini-3.1-flash-lite-image": "six",
+    "yunwu.ai/gemini-3.1-flash-image-preview": "six"
+  },
+  "video": {
+    "openrouter.ai/google/veo-3.1-lite": "widePortrait",
+    "openrouter.ai/minimax/hailuo-3-max": "six",
+    "openrouter.ai/bytedance/seedance-2.0-fast": "seedance",
+    "generativelanguage.googleapis.com/gemini-omni-1.2-flash": "widePortrait",
+    "generativelanguage.googleapis.com/veo-3.1-fast-generate-preview": "widePortrait"
+  }
+}

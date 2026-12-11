@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {Brain, ChevronDown, Film, Image, SlidersHorizontal} from 'lucide-react';
+import {Brain, ChevronDown, Film, Image, Proportions, SlidersHorizontal} from 'lucide-react';
 import {getAgentConfig, saveAgentConfig} from './api';
 import type {AgentConfig, ModelKind} from './types';
 
@@ -9,7 +9,15 @@ const fields = [
   {key: 'video', label: 'Video Model', Icon: Film},
 ] as const;
 
-export function ComposerModels({busy}: {busy: boolean}) {
+export function ComposerModels({busy, ratio, ratioLocked, onRatio}: {
+  busy: boolean; ratio: string; ratioLocked: boolean; onRatio: (value: string) => void;
+}) {
+  const [ratios, setRatios] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    getAgentConfig().then((c) => { if (live) setRatios(c.aspectRatios ?? []); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -23,7 +31,7 @@ export function ComposerModels({busy}: {busy: boolean}) {
     document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
   }, [open]);
-  return <div ref={root} onKeyDown={(event) => {
+  return <><div ref={root} onKeyDown={(event) => {
     if (open && event.key === 'Escape') { event.preventDefault(); close(); }
   }}>
     <button type="button" ref={trigger} className="composer-model-trigger" aria-expanded={open}
@@ -32,11 +40,23 @@ export function ComposerModels({busy}: {busy: boolean}) {
       onClick={() => setOpen(!open)}>
       <SlidersHorizontal size={15} /><span>Models</span><ChevronDown size={12} />
     </button>
-    {open && !busy && <ModelOptions onSaved={close} />}
-  </div>;
+    {open && !busy && <ModelOptions onSaved={(c) => {
+      setRatios(c.aspectRatios);
+      if (!ratioLocked && !c.aspectRatios.includes(ratio)) onRatio(c.aspectRatios[0]);
+      close();
+    }} />}
+  </div>
+    <label className="composer-ratio" title={ratioLocked ? 'Aspect ratio is fixed once a project has rendered media' : 'Keyframe and video aspect ratio'}>
+      <Proportions size={15} aria-hidden="true"/>
+      <select aria-label="Generation aspect ratio" value={ratio} disabled={busy || ratioLocked || !ratios.length}
+        onChange={(e) => onRatio(e.target.value)}>
+        {!ratios.includes(ratio) && <option disabled value={ratio}>{ratio}</option>}
+        {ratios.map((r) => <option key={r}>{r}</option>)}
+      </select>
+    </label></>;
 }
 
-function ModelOptions({onSaved}: {onSaved: () => void}) {
+function ModelOptions({onSaved}: {onSaved: (config: AgentConfig) => void}) {
   const [models, setModels] = useState<AgentConfig['models']>();
   const [draft, setDraft] = useState<Partial<Record<ModelKind, string>>>({});
   const [custom, setCustom] = useState<Partial<Record<ModelKind, boolean>>>({});
@@ -53,8 +73,7 @@ function ModelOptions({onSaved}: {onSaved: () => void}) {
     if (!changes.length || saving) return;
     setSaving(true);
     try {
-      await saveAgentConfig({sections: Object.fromEntries(changes.map(({key}) => [key, {model: draft[key]!.trim()}]))});
-      onSaved();
+      onSaved(await saveAgentConfig({sections: Object.fromEntries(changes.map(({key}) => [key, {model: draft[key]!.trim()}]))}));
     } catch (e) { setError(String(e)); setSaving(false); }
   }
   return <form id="composer-model-options" className="model-options" aria-label="Workspace models"

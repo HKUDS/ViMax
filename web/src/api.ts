@@ -54,8 +54,8 @@ export async function startAgent(options: {sessionId?: string; newSession?: bool
   return request<{ok: boolean; sessionId: string}>('/api/agent/start', {method: 'POST', body: JSON.stringify(options)});
 }
 
-export async function sendMessage(sessionId: string, text: string, displayText: string, steerTurnId?: string) {
-  return request<{ok: boolean}>('/api/messages', {method: 'POST', body: JSON.stringify({sessionId, text, displayText, steerTurnId})});
+export async function sendMessage(sessionId: string, text: string, displayText: string, steerTurnId?: string, aspectRatio?: string) {
+  return request<{ok: boolean}>('/api/messages', {method: 'POST', body: JSON.stringify({sessionId, text, displayText, steerTurnId, aspectRatio})});
 }
 
 export async function stopAgent(sessionId: string, turnId?: string) {

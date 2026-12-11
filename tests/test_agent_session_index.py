@@ -6,6 +6,20 @@ from agent_runtime.session_index import SessionIndex
 
 
 class SessionIndexTests(unittest.TestCase):
+    def test_project_format_is_persistent_and_cannot_mix_with_existing_media(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            index = SessionIndex(tmp)
+            project = index.create()["session_id"]
+            other = index.create()["session_id"]
+            index.set_aspect_ratio(project, "9:16")
+            self.assertEqual(SessionIndex(tmp).get(project)["aspect_ratio"], "9:16")
+            self.assertNotIn("aspect_ratio", index.get(other))
+            with self.assertRaisesRegex(ValueError, "models do not share"):
+                index.set_aspect_ratio(project, "1:1")
+            (index.working_dir(project) / "idea2video" / "final_video.mp4").touch()
+            with self.assertRaisesRegex(ValueError, "already has rendered media"):
+                index.set_aspect_ratio(project, "16:9")
+
     def test_generated_session_id_round_trips_after_slug_truncation(self):
         with tempfile.TemporaryDirectory() as tmp:
             index = SessionIndex(tmp)

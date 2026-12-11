@@ -30,6 +30,7 @@ describe('agent config store', () => {
     const root = await fixture();
     await rm(path.join(root, 'configs/agent.local.yaml'));
     const initial = await readAgentConfig(root);
+    expect(initial.aspectRatios).toEqual(['16:9', '9:16']);
     for (const section of Object.values(initial.sections)) {
       expect(section.base_url).toBe('https://openrouter.ai/api/v1');
       expect(section.model).toContain('/');
@@ -37,6 +38,10 @@ describe('agent config store', () => {
     }
     await saveAgentConfig(root, {sections: {llm: {model: 'example/custom'}}});
     expect((await readAgentConfig(root)).sections.video).toEqual(initial.sections.video);
+    const square = await saveAgentConfig(root, {sections: {video: {model: 'bytedance/seedance-2.0-fast'}}});
+    expect(square.aspectRatios).toEqual(['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']);
+    const unknown = await saveAgentConfig(root, {sections: {image: {model: 'custom-image'}}});
+    expect(unknown.aspectRatios).toEqual(['16:9']);
   });
   it('never returns stored API keys', async () => {
     const root = await fixture();

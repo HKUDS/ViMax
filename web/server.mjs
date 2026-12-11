@@ -127,7 +127,7 @@ const server = createServer(async (request, response) => {
       pending = {sessionId: activeSessionId, text: String(body.displayText || text), events: []};
       turnVersion++;
       broadcast({type: 'user_message', message: pending.text});
-      agentProcess.stdin.write(JSON.stringify({kind: 'prompt', text, configVersion}) + '\n');
+      agentProcess.stdin.write(JSON.stringify({kind: 'prompt', text, configVersion, sessionId: activeSessionId, aspectRatio: body.aspectRatio}) + '\n');
       return sendJson(response, 202, {ok: true});
     }
     if (url.pathname === '/api/agent/stop' && request.method === 'POST') {

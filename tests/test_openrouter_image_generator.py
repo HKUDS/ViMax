@@ -41,11 +41,20 @@ class OpenRouterImageGeneratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(captured["url"], "https://openrouter.ai/api/v1/images")
         self.assertEqual(captured["headers"]["Authorization"], "Bearer secret")
         self.assertEqual(captured["payload"]["model"], "openai/gpt-image-2")
-        self.assertNotIn("aspect_ratio", captured["payload"])
+        self.assertEqual(captured["payload"]["aspect_ratio"], "16:9")
         self.assertIn("landscape image", captured["payload"]["prompt"])
         self.assertEqual(result.data.size, (16, 9))
         self.assertEqual(result.ext, "png")
         self.assertEqual([item[0] for item in progress], ["image_generation", "image_completed"])
+
+    async def test_portrait_request_sets_native_ratio_without_landscape_prompt(self):
+        post = AsyncMock(return_value=(200, {"data": [{"b64_json": _encoded_png((9, 16))}]}))
+        with patch("tools.image_generator_openrouter_api._post_json", post):
+            result = await ImageGeneratorOpenRouterAPI("test").generate_single_image(
+                "vertical street", aspect_ratio="9:16")
+        self.assertEqual(post.await_args.kwargs["payload"]["aspect_ratio"], "9:16")
+        self.assertEqual(post.await_args.kwargs["payload"]["prompt"], "vertical street")
+        self.assertEqual(result.data.size, (9, 16))
 
     async def test_reference_images_use_data_urls(self):
         with tempfile.TemporaryDirectory() as tmp:

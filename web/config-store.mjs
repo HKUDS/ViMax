@@ -10,6 +10,8 @@ const SECTION_FIELDS = {
   reranker: ['model', 'base_url'],
 };
 
+const formats = JSON.parse(await readFile(new URL('../agent_runtime/frame_formats.json', import.meta.url), 'utf8'));
+
 export async function readAgentConfig(repoRoot) {
   const {payload} = await loadConfig(repoRoot);
   return publicConfig(payload);
@@ -65,7 +67,15 @@ function publicConfig(payload) {
     result.has_api_key = Boolean(typeof source.api_key === 'string' && source.api_key.trim());
     sections[section] = result;
   }
-  return {sections, models: composerModels(sections)};
+  const models = composerModels(sections);
+  const choices = (kind) => {
+    const base = process.env['VIMAX_' + kind.toUpperCase() + '_BASE_URL'] || sections[kind].base_url || MODEL_DEFAULTS[kind][1];
+    let host;
+    try { host = new URL(base).hostname; } catch { /* custom endpoint */ }
+    return formats.profiles[formats[kind][host + '/' + models[kind].current]] || ['16:9'];
+  };
+  const video = choices('video');
+  return {sections, models, aspectRatios: choices('image').filter((ratio) => video.includes(ratio))};
 }
 
 // Presets are scoped to the existing endpoint; selecting a model never moves a key.

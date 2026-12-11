@@ -70,6 +70,33 @@ async def generate(pipeline, directory, progress=None, prompt="two references", 
 
 
 class ImageCandidateTests(unittest.IsolatedAsyncioTestCase):
+    async def test_square_frame_and_clip_request_share_the_project_ratio(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            image = ImageOutput(fmt="pil", ext="png", data=Image.new("RGB", (64, 64)))
+            generator = SimpleNamespace(generate_single_image=AsyncMock(return_value=image))
+            pipeline = build_pipeline(tmp, generator, count=1)
+            pipeline.aspect_ratio = "1:1"
+            await generate(pipeline, Path(tmp))
+            pipeline.video_generator = SimpleNamespace(generate_single_video=AsyncMock(return_value=MagicMock()))
+            event = asyncio.Event()
+            event.set()
+            pipeline.frame_events[0] = {"first_frame": event}
+            await pipeline.generate_video_for_single_shot(SimpleNamespace(idx=0, variation_type="small", motion_desc="", audio_desc=""))
+            for call in (generator.generate_single_image, pipeline.video_generator.generate_single_video):
+                self.assertEqual(call.await_args.kwargs["aspect_ratio"], "1:1")
+
+    async def test_portrait_project_rejects_a_landscape_candidate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            generator = CandidateGenerator(portrait_indices=[1])
+            pipeline = build_pipeline(tmp, generator)
+            pipeline.aspect_ratio = "9:16"
+            output = await generate(pipeline, Path(tmp) / "candidates")
+            self.assertEqual(output.data.size, (9, 16))
+            self.assertEqual(generator.calls[0]["aspect_ratio"], "9:16")
+            self.assertEqual(generator.calls[0]["size"], "900x1600")
+            self.assertTrue(generator.calls[0]["allow_portrait"])
+            pipeline.best_image_selector.select.assert_not_awaited()
+
     async def test_candidates_are_concurrent_and_selected_result_is_persisted(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp) / "shots" / "0" / "first_frame_candidates"
@@ -254,7 +281,7 @@ class ImageSelectionIntegrationTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             pipeline = Idea2VideoPipeline(
                 chat_model=object(), image_generator=object(), video_generator=object(),
-                working_dir=tmp, num_image_candidates=3,
+                working_dir=tmp, num_image_candidates=3, aspect_ratio="1:1",
             )
             pipeline.develop_story = AsyncMock(return_value="story")
             pipeline.extract_characters = AsyncMock(return_value=[])
@@ -271,6 +298,7 @@ class ImageSelectionIntegrationTests(unittest.IsolatedAsyncioTestCase):
                  patch("pipelines.idea2video_pipeline.concatenate_video_files") as concatenate:
                 await pipeline("idea", "short", "noir", quiet=True, progress=lambda stage, message, metadata: events.append(metadata))
             self.assertEqual(factory.call_count, 2)
+            self.assertTrue(all(call.kwargs["aspect_ratio"] == "1:1" for call in factory.call_args_list))
             self.assertTrue(all(call.kwargs["num_image_candidates"] == 3 for call in factory.call_args_list))
             self.assertEqual([event["scene_idx"] for event in events], [0, 1])
             self.assertTrue(all(event["shot_idx"] == 0 for event in events))

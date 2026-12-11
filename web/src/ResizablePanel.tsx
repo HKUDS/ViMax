@@ -4,10 +4,12 @@ type Side = 'navigation' | 'storyboard';
 const defaults = {navigation: 288, storyboard: 352};
 const key = (side: Side) => 'vimax.panel-width.' + side;
 
-function limits(side: Side, viewport: number) {
+function limits(side: Side, viewport: number, navigationWidth: number) {
   const left = side === 'navigation';
   const drawer = viewport <= (left ? 760 : 1040);
-  const max = Math.min(left ? 520 : 640, drawer ? viewport - 24 : Math.floor(viewport * (left ? .32 : .34)));
+  // Leave room for the conversation even with both panels at their widest.
+  const max = left ? Math.min(520, drawer ? viewport - 24 : Math.floor(viewport * .32))
+    : drawer ? viewport - 24 : Math.min(1080, Math.floor(viewport * .66), viewport - navigationWidth - 360);
   return {min: Math.min(left ? 192 : 240, max), max};
 }
 
@@ -22,6 +24,14 @@ export function ResizablePanel({side, className, children, showGrip = true}: {
     return defaults[side];
   });
   const [viewport, setViewport] = useState(window.innerWidth);
+  const [navigationWidth, setNavigationWidth] = useState(defaults.navigation);
+  useEffect(() => {
+    const nav = side === 'storyboard' && document.getElementById('navigation-panel');
+    if (!nav) return;
+    const observer = new ResizeObserver(() => setNavigationWidth(Math.ceil(nav.getBoundingClientRect().width)));
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, [side]);
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{x: number; start: number; last: number} | null>(null);
   useEffect(() => {
@@ -29,7 +39,7 @@ export function ResizablePanel({side, className, children, showGrip = true}: {
     window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
   }, []);
-  const {min, max} = limits(side, viewport);
+  const {min, max} = limits(side, viewport, navigationWidth);
   const clamp = (v: number) => Math.max(min, Math.min(max, Math.round(v)));
   const size = clamp(preferred);
   const direction = side === 'navigation' ? 1 : -1;

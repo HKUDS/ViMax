@@ -17,7 +17,7 @@ from pipelines.script2video_pipeline import Script2VideoPipeline
 
 
 class FakeIdeaPipeline:
-    def __init__(self, chat_model, image_generator, video_generator, working_dir, num_image_candidates=2):
+    def __init__(self, chat_model, image_generator, video_generator, working_dir, num_image_candidates=2, aspect_ratio="16:9"):
         self.num_image_candidates = num_image_candidates
         self.working_dir = Path(working_dir)
         self.working_dir.mkdir(parents=True, exist_ok=True)
@@ -71,7 +71,7 @@ class NoisyRenderIdeaPipeline(FakeIdeaPipeline):
 
 
 class FakeScriptPipeline:
-    def __init__(self, chat_model, image_generator, video_generator, working_dir, num_image_candidates=2):
+    def __init__(self, chat_model, image_generator, video_generator, working_dir, num_image_candidates=2, aspect_ratio="16:9"):
         self.num_image_candidates = num_image_candidates
         self.working_dir = Path(working_dir)
         self.working_dir.mkdir(parents=True, exist_ok=True)

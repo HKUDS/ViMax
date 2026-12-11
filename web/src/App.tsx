@@ -57,6 +57,9 @@ export default function App() {
   const panelOpen = panelPreference ?? (artifacts.length > 0 && window.matchMedia('(min-width: 1041px)').matches);
   const [theme, setTheme] = useState<Theme>(() => resolveTheme(document.documentElement.dataset.theme, false));
   const [draft, setDraft] = useState('');
+  const [draftRatio, setDraftRatio] = useState<string>();
+  const storedRatio = sessions.find((s) => s.sessionId === selectedSessionId)?.aspectRatio || '16:9';
+  const ratioLocked = artifacts.some((a) => /^(idea2video|script2video|novel2video)\//.test(a.path) && a.kind !== 'document');
   const [workspaceUploads, setWorkspaceUploads] = useState<WorkspaceUpload[]>([]);
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -106,6 +109,7 @@ export default function App() {
     ++artifactRequest.current;
     try { window.sessionStorage.setItem('vimax.project', id); } catch { /* storage unavailable */ }
     setSelectedSessionId(id);
+    setDraftRatio(undefined);
     setArtifacts([]);
     setChat(createChatState());
     setLoadError('');
@@ -218,7 +222,8 @@ export default function App() {
         await refreshSessions();
       }
       const outbound = composeAgentPrompt(text, workspaceUploads.map((file) => file.path));
-      await sendMessage(sessionId, outbound, text, chat.busy ? chat.turnId : undefined);
+      await sendMessage(sessionId, outbound, text, chat.busy ? chat.turnId : undefined, chat.busy ? undefined : draftRatio);
+      if (!before && selectedRef.current === target) setDraftRatio(draftRatio);
       if (selectedRef.current === target) {
         setDraft((current) => current.trim() === text ? '' : current);
         setWorkspaceUploads([]);
@@ -439,7 +444,8 @@ export default function App() {
               >
                 <Plus size={20} />
               </button>
-              <ComposerModels busy={chat.busy} />
+              <ComposerModels busy={chat.busy} ratio={draftRatio ?? storedRatio} ratioLocked={ratioLocked}
+                onRatio={setDraftRatio} />
               <div className="composer-spacer" />
               {chat.busy && (
                 <button className="send-button stop" onClick={() => void stop()} aria-label="Stop generation" title="Stop generation"><Pause size={17} /></button>

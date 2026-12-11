@@ -73,12 +73,13 @@ function ShotList({board, files, onPreview}: {board: Artifact; files: Artifact[]
     const lead = items.find((a) => a.name === 'first_frame.png') || items.find((a) => a.kind === 'image') || items.find((a) => a.kind === 'video');
     const rest = items.filter((a) => a !== lead);
     return <li key={shot.id}>
-      <h3>Shot {String(shot.shotIndex + 1).padStart(2, '0')}</h3>
+      <div className="shot-overview">
       {lead && <button className="shot-still" onClick={() => onPreview(lead)} aria-label={'Preview ' + visualArtifactLabel(lead)}>
         {lead.kind === 'video' ? <><video src={mediaUrl(lead)} muted playsInline preload="metadata"/><Play size={20}/></> :
           <img src={mediaUrl(lead)} loading="lazy" alt={'Keyframe for shot ' + (shot.shotIndex + 1)}/>}
       </button>}
-      <p>{shot.description}</p>
+      <div><h3>Shot {String(shot.shotIndex + 1).padStart(2, '0')}</h3><p>{shot.description}</p></div>
+      </div>
       {rest.length > 0 && <details className="shot-assets"><summary><ChevronRight size={14}/>Shot files <small>{rest.length}</small></summary>
         {rest.map((file) => <FileItem key={file.url} file={file} onPreview={onPreview}/>)}
       </details>}

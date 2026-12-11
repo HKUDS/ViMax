@@ -11,6 +11,7 @@ from scenedetect import open_video, SceneManager, split_video_ffmpeg
 from scenedetect.detectors import ContentDetector
 
 from interfaces import ShotDescription, ShotBriefDescription, Camera, ImageOutput, VideoOutput
+from tools.image_orientation import keyframe_options
 
 
 from moviepy import VideoFileClip
@@ -113,8 +114,10 @@ class CameraImageGenerator:
         chat_model,
         image_generator,
         video_generator,
+        aspect_ratio="16:9",
     ):
         self.chat_model = chat_model
+        self.aspect_ratio = aspect_ratio
         self.image_generator = image_generator
         self.video_generator = video_generator
 
@@ -196,6 +199,7 @@ class CameraImageGenerator:
         video_output = await self.video_generator.generate_single_video(
             prompt=prompt,
             reference_image_paths=reference_image_paths,
+            aspect_ratio=self.aspect_ratio,
             progress=progress,
         )
         return video_output
@@ -247,7 +251,7 @@ class CameraImageGenerator:
         image_output = await self.image_generator.generate_single_image(
             prompt=prompt,
             reference_image_paths=reference_image_paths,
-            size="1600x900",
+            **keyframe_options(self.aspect_ratio),
         )
         return image_output
 

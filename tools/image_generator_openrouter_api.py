@@ -99,6 +99,8 @@ class ImageGeneratorOpenRouterAPI:
             "quality": kwargs.get("quality", self.quality),
             "background": kwargs.get("background", self.background),
         }
+        if aspect_ratio:
+            payload["aspect_ratio"] = aspect_ratio
         compression = kwargs.get("output_compression", self.output_compression)
         if compression is not None:
             payload["output_compression"] = compression

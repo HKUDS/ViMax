@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -51,6 +52,20 @@ class FakeRuntime:
 
 
 class MainAgentCliTests(unittest.IsolatedAsyncioTestCase):
+    async def test_web_frame_saves_ratio_before_running_the_turn(self):
+        from agent_runtime.session_index import SessionIndex
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = FakeRuntime()
+            runtime.session_index = SessionIndex(tmp)
+            sid = runtime.session_index.create()["session_id"]
+            line = json.dumps({"kind": "prompt", "sessionId": sid, "aspectRatio": "9:16", "text": "/compact"})
+            stream = iter([line, ""])
+            async def readline():
+                return next(stream)
+            events = []
+            await main_agent.web_repl(runtime, readline, events.append)
+            self.assertEqual(events[-1]["session"]["session"]["aspect_ratio"], "9:16")
+
     async def run_cli(self, argv, runtime=None, stdin_text="", session_index=None, load_runtime_side_effect=None):
         runtime = runtime or FakeRuntime()
         session_index = session_index or runtime.session_index

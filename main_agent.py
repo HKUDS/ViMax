@@ -158,6 +158,13 @@ async def web_repl(runtime, readline, emit):
                 await runtime.llm.client.close()
                 runtime = refreshed
                 config_version = version
+            if "aspectRatio" in frame:
+                try:
+                    runtime.session_index.set_aspect_ratio(frame["sessionId"], frame["aspectRatio"])
+                except (ValueError, KeyError, TypeError) as exc:
+                    emit({"type": "error", "message": str(exc)})
+                    emit({"type": "done", "assistant": ""})
+                    continue
             steerable = frame["text"] != "/compact"
             steering = []
             active = asyncio.create_task(run_prompt(runtime, frame["text"], publish, steering=steering))

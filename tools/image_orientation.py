@@ -6,15 +6,31 @@ from typing import Any
 from PIL import Image
 
 
+def keyframe_options(ratio: str, size: str | None = None) -> dict:
+    width, height = map(int, ratio.split(":"))
+    scale = max(1, 1600 // max(width, height))
+    return {"aspect_ratio": ratio, "size": size or f"{width * scale}x{height * scale}",
+            "allow_portrait": width <= height}
+
+
+def check_keyframe_shape(width: int, height: int, ratio: str) -> None:
+    w, h = map(int, ratio.split(":"))
+    # Providers round pixel dimensions to their supported resolution tiers.
+    if height <= 0 or abs(width / height / (w / h) - 1) > 0.06:
+        raise ValueError(f"Keyframe is {width}x{height}; expected {ratio}")
+
+
 def landscape_guard_requested(*, size: Any = None, aspect_ratio: Any = None, enforce_landscape: Any = True, allow_portrait: Any = False) -> bool:
     if bool(allow_portrait):
+        return False
+    parsed_ratio = _parse_size(aspect_ratio)
+    if parsed_ratio and parsed_ratio[0] <= parsed_ratio[1]:
         return False
     if bool(enforce_landscape):
         return True
     parsed = _parse_size(size)
     if parsed and parsed[0] > parsed[1]:
         return True
-    parsed_ratio = _parse_size(aspect_ratio)
     return bool(parsed_ratio and parsed_ratio[0] > parsed_ratio[1])
 
 

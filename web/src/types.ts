@@ -1,4 +1,5 @@
 export type SessionSummary = {
+  aspectRatio: string;
   sessionId: string;
   projectName: string;
   workingDir: string;
@@ -19,6 +20,7 @@ export type ConfigSection = {
 };
 
 export type AgentConfig = {
+  aspectRatios: string[];
   sections: Record<'llm' | 'image' | 'video' | 'embedding' | 'reranker', ConfigSection>;
   models: Record<ModelKind, {current: string; choices: string[]; locked: boolean}>;
 };
