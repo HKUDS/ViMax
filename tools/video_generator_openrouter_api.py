@@ -145,22 +145,28 @@ class VideoGeneratorOpenRouterAPI:
 
 
 def _video_options(model: str, aspect_ratio: str) -> dict:
-    if model != "minimax/hailuo-3-max":
+    if model not in {"minimax/hailuo-3-max", "alibaba/happywan"}:
         return {
             "duration": _env_int("VIMAX_OPENROUTER_VIDEO_DURATION", 8),
             "resolution": os.environ.get("VIMAX_OPENROUTER_VIDEO_RESOLUTION", "720p"),
             "generate_audio": _env_bool("VIMAX_OPENROUTER_GENERATE_AUDIO", True),
         }
 
+    happywan = model == "alibaba/happywan"
+    low, high = (2, 45) if happywan else (5, 15)
+    resolutions = ("480p", "720p", "1080p") if happywan else ("480p", "768p")
     raw_duration = os.environ.get("VIMAX_OPENROUTER_VIDEO_DURATION", "8")
-    if raw_duration not in {str(seconds) for seconds in range(5, 16)}:
-        raise ValueError(f"{model} requires a duration of 5 to 15 whole seconds, got {raw_duration!r}")
-    resolution = os.environ.get("VIMAX_OPENROUTER_VIDEO_RESOLUTION", "768p")
-    if resolution not in {"480p", "768p"}:
-        raise ValueError(f"{model} requires 480p or 768p resolution, got {resolution!r}")
+    if raw_duration not in {str(n) for n in range(low, high + 1)}:
+        raise ValueError(f"{model} requires a duration of {low} to {high} whole seconds, got {raw_duration!r}")
+    resolution = os.environ.get("VIMAX_OPENROUTER_VIDEO_RESOLUTION", resolutions[1])
+    if resolution not in resolutions:
+        raise ValueError(f"{model} requires {' or '.join(resolutions)} resolution, got {resolution!r}")
     if aspect_ratio not in {"21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}:
         raise ValueError(f"{model} does not support aspect ratio {aspect_ratio!r}")
-    return {"duration": int(raw_duration), "resolution": resolution}
+    options = {"duration": int(raw_duration), "resolution": resolution}
+    if happywan:
+        options["generate_audio"] = _env_bool("VIMAX_OPENROUTER_GENERATE_AUDIO", True)
+    return options
 
 
 def _frame_images(reference_image_paths: List[str]) -> list[dict]:

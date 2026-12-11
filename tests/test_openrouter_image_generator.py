@@ -69,6 +69,28 @@ class OpenRouterImageGeneratorTests(unittest.IsolatedAsyncioTestCase):
         reference_url = payload["input_references"][0]["image_url"]["url"]
         self.assertTrue(reference_url.startswith("data:image/png;base64,"))
 
+    async def test_nano_banana_3_native_options_and_reference_limit(self):
+        model = "google/gemini-nano-banana-3"
+        generator = ImageGeneratorOpenRouterAPI(api_key="test", model=model)
+        post = AsyncMock(return_value=(200, {"data": [{"b64_json": _encoded_png((4, 5))}]}))
+        paths = [f"{i}.png" for i in range(14)]
+        with patch("tools.image_generator_openrouter_api._post_json", post), \
+             patch("tools.image_generator_openrouter_api.image_path_to_b64", side_effect=lambda p, mime: p):
+            result = await generator.generate_single_image("portrait", paths, aspect_ratio="4:5",
+                                                          resolution="2K", quality="high", output_compression=80)
+            self.assertEqual(result.data.size, (4, 5))
+            self.assertEqual(post.await_args.args, ("https://openrouter.ai/api/v1/images",))
+            payload = post.await_args.kwargs["payload"]
+            self.assertEqual((payload["model"], payload["aspect_ratio"], payload["resolution"]), (model, "4:5", "2K"))
+            self.assertEqual([r["image_url"]["url"] for r in payload["input_references"]], paths)
+            self.assertNotIn("quality", payload)
+            self.assertNotIn("output_compression", payload)
+            with self.assertRaisesRegex(ValueError, "14 reference"):
+                await generator.generate_single_image("portrait", paths + ["extra.png"])
+            with self.assertRaisesRegex(ValueError, "resolution"):
+                await generator.generate_single_image("portrait", resolution="3K")
+            post.assert_awaited_once()
+
     async def test_non_retryable_client_error_is_not_repeated(self):
         post = AsyncMock(return_value=(400, {"error": {"message": "bad request"}}))
         generator = ImageGeneratorOpenRouterAPI(api_key="secret")

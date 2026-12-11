@@ -109,7 +109,11 @@ class AgentLoop:
                 break
             tool_round += 1
             yield {"type": "status", "turn_id": control.turn_id, "phase": "executing_tools", "message": f"Running tools (round {tool_round})"}
-            runtime_messages.append({"role": "assistant", "content": assistant.text or "", "tool_calls": [_openai_tool_call(call) for call in assistant.tool_calls]})
+            replay = {"role": "assistant", "content": assistant.text or "", "tool_calls": [_openai_tool_call(call) for call in assistant.tool_calls]}
+            if getattr(self.llm, "model", None) == "minimax/minimax-m4" and assistant.raw_message.get("reasoning_details"):
+                # OpenRouter continuation metadata belongs only in the in-flight tool exchange.
+                replay["reasoning_details"] = assistant.raw_message["reasoning_details"]
+            runtime_messages.append(replay)
             round_results: list[ToolResult] = []
             round_model_content: list[dict[str, Any]] = []
 

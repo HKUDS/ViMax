@@ -81,7 +81,11 @@ function publicConfig(payload) {
 // Presets are scoped to the existing endpoint; selecting a model never moves a key.
 const MODEL_PRESETS = {
   'yunwu.ai': {llm: ['gpt-5.5', 'gpt-4o'], image: ['gemini-3.1-flash-image-preview', 'gemini-2.5-flash-image'], video: ['veo3.1-fast']},
-  'openrouter.ai': {llm: ['openai/gpt-4o', 'google/gemini-2.5-flash'], image: ['openai/gpt-image-2'], video: ['google/veo-3.1-lite', 'bytedance/seedance-2.0-fast', 'minimax/hailuo-3-max']},
+  'openrouter.ai': {
+    llm: ['openai/gpt-4o', 'google/gemini-2.5-flash', 'minimax/minimax-m4'],
+    image: ['openai/gpt-image-2', 'google/gemini-nano-banana-3'],
+    video: ['google/veo-3.1-lite', 'bytedance/seedance-2.0-fast', 'minimax/hailuo-3-max', 'alibaba/happywan'],
+  },
   'generativelanguage.googleapis.com': {llm: ['gemini-2.5-flash', 'gemini-2.5-pro'], image: ['gemini-2.5-flash-image'], video: ['gemini-omni-1.2-flash', 'veo-3.1-fast-generate-preview']},
   'api.openai.com': {llm: ['gpt-5.5', 'gpt-4o']},
   'api.minimax.io': {llm: ['MiniMax-M3', 'MiniMax-M2.7', 'MiniMax-M2.7-highspeed']},

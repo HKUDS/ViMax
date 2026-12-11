@@ -86,6 +86,33 @@ class AgentLoopTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("opaque-signature", json.dumps(events))
             self.assertNotIn("opaque-signature", (index.logs_dir / "loop_history.jsonl").read_text())
 
+    async def test_minimax_m4_tool_continuation_is_not_saved_in_chat_history(self):
+        model = "minimax/minimax-m4"
+        marker = "test-resume-marker"
+        details = [{"type": "reasoning.encrypted", "data": marker, "index": 0}]
+        requests = []
+
+        def respond(request):
+            requests.append(json.loads(request.content))
+            call = {"id": "ping1", "type": "function", "function": {"name": "ping", "arguments": "{}"}}
+            message = {"tool_calls": [call], "reasoning_details": details} if len(requests) == 1 else {"content": "done"}
+            return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", **message}}]})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            index = SessionIndex(tmp)
+            registry = ToolRegistry([ToolSpec("ping", "Ping", lambda args: ToolResult("ping", True, "ok"), schema={})])
+            async with AsyncOpenAI(api_key="test", http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond))) as client:
+                with patch("agent_runtime.llm.AsyncOpenAI", return_value=client):
+                    llm = OpenAICompatibleLLM(model=model, api_key="test")
+                loop = AgentLoop(index, PromptBuilder(f"{tmp}/prompts", index, registry), registry, ToolExecutor(registry, index), llm)
+                events = [event async for event in loop.stream_events("ping once")]
+            self.assertEqual([r["model"] for r in requests], [model, model])
+            replay, tool = requests[1]["messages"][-2:]
+            self.assertEqual(replay["reasoning_details"], details)
+            self.assertEqual(tool["tool_call_id"], replay["tool_calls"][0]["id"])
+            self.assertNotIn(marker, json.dumps([events, loop.history]))
+            self.assertNotIn(marker, (index.logs_dir / "loop_history.jsonl").read_text())
+
     async def test_no_tool_call_finishes(self):
         with tempfile.TemporaryDirectory() as tmp:
             index = SessionIndex(tmp)

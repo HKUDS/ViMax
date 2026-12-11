@@ -32,12 +32,15 @@ The chat model handles planning and, when multiple keyframes are generated, visu
 
 Narrative planning defaults to a completion budget of 16,384 tokens per call, including reasoning tokens. If a storyboard is cut off, increase `llm.max_completion_tokens` within your model's output limit. The environment variable `VIMAX_NARRATIVE_MAX_TOKENS` overrides the YAML setting.
 
-## Switch an image or video model
+## Switch models
 
 Change both `model` and `base_url` in the indicated section and use a key for that service. The agent selects the media adapter from the URL.
 
 | Section | Model | Model ID | Base URL |
 | --- | --- | --- | --- |
+| `llm` | [MiniMax M4](https://openrouter.ai/minimax/minimax-m4) | `minimax/minimax-m4` | `https://openrouter.ai/api/v1` |
+| `image` | [Nano Banana 3](https://openrouter.ai/google/gemini-nano-banana-3) | `google/gemini-nano-banana-3` | `https://openrouter.ai/api/v1` |
+| `video` | [HappyWan](https://openrouter.ai/alibaba/happywan) | `alibaba/happywan` | `https://openrouter.ai/api/v1` |
 | `image` | GPT Image 2 | `openai/gpt-image-2` | `https://openrouter.ai/api/v1` |
 | `image` | Gemini Flash Image | `gemini-3.1-flash-image-preview` | `https://yunwu.ai` |
 | `video` | H3 Max | `minimax/hailuo-3-max` | `https://openrouter.ai/api/v1` |
@@ -46,6 +49,10 @@ Change both `model` and `base_url` in the indicated section and use a key for th
 | `video` | Veo 3.1 Fast | `veo3.1-fast` | `https://yunwu.ai` |
 | `image` | Gemini Flash Image (Google direct) | `gemini-2.5-flash-image` | `https://generativelanguage.googleapis.com` |
 | `video` | Gemini Omni Flash (Google direct) | `gemini-omni-1.2-flash` | `https://generativelanguage.googleapis.com` |
+
+For MiniMax M4 on OpenRouter, keep `llm.model_provider: openai`. Nano Banana 3 accepts up to 14 reference images per request. In the Web UI, the aspect ratio picker lists formats supported by **both** the selected image and video models.
+
+HappyWan accepts text, a first frame, or first and last frames. ViMax defaults to 8 seconds at 720p with audio enabled. Set `VIMAX_OPENROUTER_VIDEO_DURATION` to 2–45 whole seconds, `VIMAX_OPENROUTER_VIDEO_RESOLUTION` to `480p`, `720p`, or `1080p`, and `VIMAX_OPENROUTER_GENERATE_AUDIO=false` for silent video.
 
 For Google direct, set the corresponding ViMax API key to your Gemini API key. For chat, use `llm.model_provider: openai`, the Gemini chat model ID, and `llm.base_url: https://generativelanguage.googleapis.com/v1beta/openai/`. [Omni](https://ai.google.dev/gemini-api/docs/omni) uses the native Interactions API and accepts text, a first frame, or first and last frames. No SDK upgrade is required.
 

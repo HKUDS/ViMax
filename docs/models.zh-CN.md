@@ -32,12 +32,15 @@ image_selection:
 
 叙事规划每次调用默认最多使用 16,384 个输出 token，包括推理 token。分镜被截断时，可在模型支持的输出上限内调高 `llm.max_completion_tokens`。环境变量 `VIMAX_NARRATIVE_MAX_TOKENS` 优先于 YAML 配置。
 
-## 切换生图或视频模型
+## 切换模型
 
 在表中对应的区块同时修改 `model` 和 `base_url`，并使用该供应商的密钥。Agent 会根据接口地址选择适配器。
 
 | 配置区块 | 模型 | 模型 ID | 接口地址 |
 | --- | --- | --- | --- |
+| `llm` | [MiniMax M4](https://openrouter.ai/minimax/minimax-m4) | `minimax/minimax-m4` | `https://openrouter.ai/api/v1` |
+| `image` | [Nano Banana 3](https://openrouter.ai/google/gemini-nano-banana-3) | `google/gemini-nano-banana-3` | `https://openrouter.ai/api/v1` |
+| `video` | [HappyWan](https://openrouter.ai/alibaba/happywan) | `alibaba/happywan` | `https://openrouter.ai/api/v1` |
 | `image` | GPT Image 2 | `openai/gpt-image-2` | `https://openrouter.ai/api/v1` |
 | `image` | Gemini Flash Image | `gemini-3.1-flash-image-preview` | `https://yunwu.ai` |
 | `video` | H3 Max | `minimax/hailuo-3-max` | `https://openrouter.ai/api/v1` |
@@ -46,6 +49,10 @@ image_selection:
 | `video` | Veo 3.1 Fast | `veo3.1-fast` | `https://yunwu.ai` |
 | `image` | Gemini Flash Image（Google 直连） | `gemini-2.5-flash-image` | `https://generativelanguage.googleapis.com` |
 | `video` | Gemini Omni Flash（Google 直连） | `gemini-omni-1.2-flash` | `https://generativelanguage.googleapis.com` |
+
+通过 OpenRouter 使用 MiniMax M4 时，保持 `llm.model_provider: openai`。Nano Banana 3 单次最多接受 14 张参考图。Web UI 的画幅选择器只展示当前生图与视频模型都支持的比例。
+
+HappyWan 支持纯文本、首帧或首尾帧输入。ViMax 默认生成 8 秒、720p 的有声片段。`VIMAX_OPENROUTER_VIDEO_DURATION` 可设为 2 至 45 的整数秒，`VIMAX_OPENROUTER_VIDEO_RESOLUTION` 可选 `480p`、`720p` 或 `1080p`；需要无声视频时，设置 `VIMAX_OPENROUTER_GENERATE_AUDIO=false`。
 
 直连 Google 时，把对应的 ViMax API 密钥设为 Gemini API 密钥。对话使用 `llm.model_provider: openai`、Gemini 对话模型 ID 和 `llm.base_url: https://generativelanguage.googleapis.com/v1beta/openai/`。[Omni](https://ai.google.dev/gemini-api/docs/omni) 走原生 Interactions API，支持纯文本、首帧或首尾帧输入，无需升级 SDK。
 

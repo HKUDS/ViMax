@@ -64,6 +64,43 @@ class OpenRouterVideoGeneratorTests(unittest.IsolatedAsyncioTestCase):
                     await generator.generate_single_video("A slow pan", aspect_ratio=ratio)
                 submit.assert_not_awaited()
 
+    async def test_happywan_text_first_frame_and_first_last_frames(self):
+        model = "alibaba/happywan"
+        generator = VideoGeneratorOpenRouterAPI(api_key="test", model=model)
+        for paths, settings, expected in [
+            ([], {}, (8, "720p", True)),
+            (["a"], {"VIMAX_OPENROUTER_VIDEO_DURATION": "2"}, (2, "720p", True)),
+            (["a", "b"], {"VIMAX_OPENROUTER_VIDEO_DURATION": "45",
+                          "VIMAX_OPENROUTER_VIDEO_RESOLUTION": "1080p",
+                          "VIMAX_OPENROUTER_GENERATE_AUDIO": "false"}, (45, "1080p", False)),
+        ]:
+            with (
+                self.subTest(paths=paths),
+                patch.dict(os.environ, {"VIMAX_VIDEO_POLL_INTERVAL_SECONDS": "0", **settings}, clear=True),
+                patch.object(api, "image_path_to_b64", side_effect=lambda path, mime: path),
+                patch.object(api, "_post_json", return_value=(202, {"id": "wan", "polling_url": "/videos/wan"})) as submit,
+                patch.object(api, "_get_json", return_value=(200, {"status": "completed", "unsigned_urls": ["https://cdn.example/out.mp4"]})),
+                patch.object(api, "_get_bytes", return_value=(200, b"clip")),
+            ):
+                clip = await generator.generate_single_video("walk", paths, aspect_ratio="9:16")
+                self.assertEqual(clip.data, b"clip")
+                self.assertEqual(submit.await_args.args, ("https://openrouter.ai/api/v1/videos",))
+                payload = submit.await_args.kwargs["payload"]
+                self.assertEqual((payload["model"], payload["aspect_ratio"]), (model, "9:16"))
+                self.assertEqual((payload["duration"], payload["resolution"], payload["generate_audio"]), expected)
+                frames = [(f["frame_type"], f["image_url"]["url"]) for f in payload.get("frame_images", [])]
+                self.assertEqual(frames, list(zip(["first_frame", "last_frame"], paths)))
+
+    async def test_happywan_rejects_unsupported_options_without_submitting(self):
+        generator = VideoGeneratorOpenRouterAPI(api_key="test", model="alibaba/happywan")
+        for env, ratio in [
+            ({"VIMAX_OPENROUTER_VIDEO_DURATION": n}, "16:9") for n in ("1", "46", "8.5")
+        ] + [({"VIMAX_OPENROUTER_VIDEO_RESOLUTION": "768p"}, "16:9"), ({}, "2:1")]:
+            with self.subTest(env=env, ratio=ratio), patch.dict(os.environ, env, clear=True), patch.object(api, "_post_json") as submit:
+                with self.assertRaises(ValueError):
+                    await generator.generate_single_video("walk", aspect_ratio=ratio)
+                submit.assert_not_awaited()
+
     async def test_default_duration_is_eight_seconds(self):
         captured = {}
 

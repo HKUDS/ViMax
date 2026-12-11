@@ -80,8 +80,10 @@ class ImageGeneratorOpenRouterAPI:
         **kwargs: Any,
     ) -> ImageOutput:
         references = list(reference_image_paths or [])
-        if len(references) > 16:
-            raise ValueError("OpenRouter GPT Image supports at most 16 reference images")
+        nano_banana = self.model == "google/gemini-nano-banana-3"
+        reference_limit = 14 if nano_banana else 16
+        if len(references) > reference_limit:
+            raise ValueError(f"{self.model} supports at most {reference_limit} reference images")
         if self.rate_limiter is not None:
             await self.rate_limiter.acquire()
 
@@ -96,14 +98,21 @@ class ImageGeneratorOpenRouterAPI:
             "model": self.model,
             "prompt": request_prompt,
             "n": 1,
-            "quality": kwargs.get("quality", self.quality),
             "background": kwargs.get("background", self.background),
         }
         if aspect_ratio:
             payload["aspect_ratio"] = aspect_ratio
-        compression = kwargs.get("output_compression", self.output_compression)
-        if compression is not None:
-            payload["output_compression"] = compression
+        if nano_banana:
+            resolution = kwargs.get("resolution")
+            if resolution is not None:
+                if resolution not in {"1K", "2K", "4K", "8K"}:
+                    raise ValueError(f"{self.model} requires 1K, 2K, 4K or 8K resolution")
+                payload["resolution"] = resolution
+        else:
+            payload["quality"] = kwargs.get("quality", self.quality)
+            compression = kwargs.get("output_compression", self.output_compression)
+            if compression is not None:
+                payload["output_compression"] = compression
         if references:
             payload["input_references"] = [
                 {"type": "image_url", "image_url": {"url": image_path_to_b64(path, mime=True)}}

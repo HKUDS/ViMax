@@ -43,6 +43,22 @@ describe('agent config store', () => {
     const unknown = await saveAgentConfig(root, {sections: {image: {model: 'custom-image'}}});
     expect(unknown.aspectRatios).toEqual(['16:9']);
   });
+  it('offers M4, Nano Banana 3 and HappyWan in their respective OpenRouter pickers', async () => {
+    const root = await fixture();
+    await rm(path.join(root, 'configs/agent.local.yaml'));
+    const initial = await readAgentConfig(root);
+    const ids = {llm: 'minimax/minimax-m4', image: 'google/gemini-nano-banana-3', video: 'alibaba/happywan'};
+    for (const [section, id] of Object.entries(ids)) {
+      expect(initial.models[section].choices).toContain(id);
+      expect(initial.sections[section].model).not.toBe(id);
+      for (const other of Object.keys(ids).filter(k => k !== section)) expect(initial.models[other].choices).not.toContain(id);
+    }
+    await saveAgentConfig(root, {sections: Object.fromEntries(Object.entries(ids).map(([k, model]) => [k, {model}]))});
+    const saved = await readAgentConfig(root);
+    for (const [k, model] of Object.entries(ids)) expect(saved.sections[k]).toEqual({...initial.sections[k], model});
+    expect(saved.aspectRatios).toEqual(['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']);
+  });
+
   it('never returns stored API keys', async () => {
     const root = await fixture();
     const config = await readAgentConfig(root);
