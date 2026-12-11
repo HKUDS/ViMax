@@ -4,7 +4,11 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import httpx
+import openai
+from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import AIMessage
+from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
 from agents.storyboard_artist import StoryboardArtist, VisDescDecompositionResponse
@@ -211,6 +215,71 @@ class StoryboardStructuredOutputPathsTests(unittest.IsolatedAsyncioTestCase):
 
 
 class StructuredOutputHelperTests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_response_parse_failure_does_not_switch_methods(self):
+        bad_payload = AIMessage(content='{"wrong": "shape"}')
+        model = _FakeStructuredChatModel(
+            on_json_schema=lambda *_: {"parsed": None, "raw": bad_payload},
+            on_function_calling=lambda *_: _SampleSchema(name="unexpected", count=0),
+        )
+        with self.assertRaises(OutputParserException):
+            await ainvoke_structured_output(model, _SampleSchema, lambda _: [("human", "hi")])
+        self.assertEqual([mode for mode, _ in model.calls], ["json_schema"])
+
+    async def test_openai_context_error_is_not_a_capability_error(self):
+        calls = []
+
+        def respond(request):
+            calls.append(request)
+            return httpx.Response(400, json={"error": {
+                "message": "Maximum context length exceeded",
+                "type": "invalid_request_error", "code": "context_length_exceeded",
+            }})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            model = ChatOpenAI(model="gpt-4o", api_key="offline", base_url="https://offline.invalid/v1",
+                               http_async_client=client, max_retries=0)
+            with self.assertRaises(openai.BadRequestError):
+                await ainvoke_structured_output(model, _SampleSchema, lambda _: [("human", "hi")])
+        self.assertEqual(len(calls), 1)
+
+    async def test_openai_unsupported_schema_falls_back_to_tool_call(self):
+        modes = []
+
+        def respond(request):
+            payload = json.loads(request.content)
+            if "response_format" in payload:
+                modes.append(payload["response_format"]["type"])
+                return httpx.Response(400, json={"error": {
+                    "message": "Unsupported parameter", "param": "response_format",
+                    "type": "invalid_request_error", "code": "unsupported_parameter",
+                }})
+            tool_name = payload["tools"][0]["function"]["name"]
+            modes.append("tools")
+            return httpx.Response(200, json={
+                "id": "offline", "model": "gpt-4o", "created": 1, "object": "chat.completion",
+                "choices": [{"index": 0, "finish_reason": "tool_calls", "message": {
+                    "role": "assistant", "content": None, "tool_calls": [{
+                        "id": "tool-1", "type": "function", "function": {
+                            "name": tool_name, "arguments": '{"name":"scene","count":2}',
+                        },
+                    }],
+                }}],
+            })
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            model = ChatOpenAI(model="gpt-4o", api_key="offline", base_url="https://offline.invalid/v1",
+                               http_async_client=client, max_retries=0)
+            result = await ainvoke_structured_output(model, _SampleSchema, lambda _: [("human", "hi")])
+        self.assertEqual(result, _SampleSchema(name="scene", count=2))
+        self.assertEqual(modes, ["json_schema", "tools"])
+
+    async def test_prompt_fallback_accepts_mixed_text_blocks(self):
+        model = SimpleNamespace(ainvoke=AsyncMock(return_value=AIMessage(content=[
+            '{"name":"scene",', {"type": "text", "text": '"count":2}'},
+        ])))
+        result = await ainvoke_structured_output(model, _SampleSchema, lambda fmt: [("human", fmt)])
+        self.assertEqual(result, _SampleSchema(name="scene", count=2))
+
     async def test_rescues_include_raw_text_and_tool_call_payloads(self):
         model_text = _FakeStructuredChatModel(
             on_json_schema=lambda s, m, r: {

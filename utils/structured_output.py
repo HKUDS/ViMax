@@ -6,7 +6,7 @@ import logging
 import os
 from typing import Any, Callable, Optional, Type, TypeVar
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from utils.robust_json_parser import TrailingCommaTolerantPydanticOutputParser
 
@@ -44,26 +44,40 @@ def _extract_text_content(content: Any) -> str:
         return content
     if isinstance(content, list):
         return "".join(
-            block.get("text", "")
+            block if isinstance(block, str) else block["text"]
             for block in content
-            if isinstance(block, dict)
+            if isinstance(block, str) or (isinstance(block, dict) and isinstance(block.get("text"), str))
         )
     return "" if content is None else str(content)
 
 
 def _is_native_method_unsupported(exc: BaseException) -> bool:
     """Return True when an error indicates the provider/model rejects the native method."""
-    if isinstance(exc, ValidationError):
-        return False
-    if isinstance(exc, (NotImplementedError, TypeError, ValueError)):
-        return True
-    status = getattr(exc, "status_code", None)
-    if status is not None:
-        try:
-            return int(status) in (400, 404, 422)
-        except (TypeError, ValueError):
-            return False
-    return False
+    if getattr(exc, "status_code", None) not in (400, 404, 422):
+        return isinstance(exc, NotImplementedError)
+    # A 400 can also mean the prompt exceeded the context window. Only
+    # change the request format if the provider actually rejected that feature.
+    body = getattr(exc, "body", None)
+    if isinstance(body, dict):
+        body = body.get("error", body)
+    if isinstance(body, dict):
+        detail = " ".join(str(body.get(key) or "") for key in ("message", "param", "code"))
+    else:
+        detail = str(exc)
+    detail = detail.lower()
+    features = ("response_format", "json_schema", "structured output", "tool_choice",
+                "function_calling", "function calling", "tools", "tool use")
+    rejections = ("unsupported", "not supported", "does not support", "do not support",
+                  "not available", "not implemented", "unknown parameter", "unrecognized",
+                  "extra inputs are not permitted")
+    return any(f in detail for f in features) and any(r in detail for r in rejections)
+
+
+def _rejects_keyword(exc: Exception, *names: str) -> bool:
+    message = str(exc).lower()
+    return ("unexpected keyword" in message or "unsupported arguments" in message) and any(
+        name in message for name in names
+    )
 
 
 def _build_structured_runnable(
@@ -78,11 +92,15 @@ def _build_structured_runnable(
         kwargs["strict"] = strict
     try:
         return chat_model.with_structured_output(schema, **kwargs), True
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as exc:
         # Non-OpenAI chat models may only accept `(schema, include_raw=...)` or `(schema)`.
+        if not _rejects_keyword(exc, "method", "strict", "include_raw"):
+            raise
         try:
             return chat_model.with_structured_output(schema, include_raw=True), True
-        except TypeError:
+        except (TypeError, ValueError) as exc:
+            if not _rejects_keyword(exc, "include_raw"):
+                raise
             return chat_model.with_structured_output(schema), False
 
 
@@ -164,21 +182,20 @@ async def ainvoke_structured_output(
                 return raw_response
             return parser.parse(_extract_text_content(getattr(raw_response, "content", raw_response)))
 
+        messages = build_messages("")
         try:
             runnable, uses_include_raw = _build_structured_runnable(chat_model, schema, strategy, strict)
-            messages = build_messages("")
             result = await runnable.ainvoke(messages)
-            return _extract_structured_result(result, schema, uses_include_raw)
         except Exception as exc:
             if not is_last and _is_native_method_unsupported(exc):
                 logging.warning(
-                    "Structured output method '%s' unsupported for %s (%s); falling back to '%s'",
+                    "Structured output method '%s' unsupported for %s; falling back to '%s'",
                     strategy,
                     schema.__name__,
-                    exc,
                     strategies[index + 1],
                 )
                 continue
             raise
+        return _extract_structured_result(result, schema, uses_include_raw)
 
     raise RuntimeError(f"No structured output strategy succeeded for {schema.__name__}")
