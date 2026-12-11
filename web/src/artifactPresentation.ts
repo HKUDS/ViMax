@@ -2,26 +2,10 @@ import type {Artifact, JsonValue} from './types';
 
 export type StoryboardPreview = {
   id: string;
+  shotIndex: number;
   description: string;
 };
 
-export type ReadinessStatus = 'ready' | 'partial' | 'missing' | 'inactive';
-
-export type StoryboardReadiness = {
-  overall: ReadinessStatus;
-  readyToRender: boolean;
-  storyboards: {status: ReadinessStatus; count: number};
-  shotDescriptions: {status: ReadinessStatus; count: number; expected: number};
-  cameraPlans: {status: ReadinessStatus; count: number; expected: number};
-  render: {
-    started: boolean;
-    frames: {status: ReadinessStatus; count: number; expected: number};
-    clips: {status: ReadinessStatus; count: number; expected: number};
-    finalVideo: {status: ReadinessStatus; count: number; expected: number};
-  };
-};
-
-export type RenderCheckpoint = 'frames' | 'clips' | 'finalVideo';
 
 const FIELD_LABELS: Record<string, string> = {
   idx: 'Number',
@@ -147,7 +131,8 @@ export function extractStoryboardPreviews(document: JsonValue, sourcePath: strin
       .map((key) => value[key])
       .find((candidate) => typeof candidate === 'string' && candidate.trim());
     if (typeof description === 'string') {
-      previews.push({id: `${sourcePath}:${previews.length}`, description: description.trim()});
+      const shotIndex = typeof value.idx === 'number' && Number.isInteger(value.idx) && value.idx >= 0 ? value.idx : previews.length;
+      previews.push({id: `${sourcePath}:${previews.length}`, shotIndex, description: description.trim()});
       return;
     }
     for (const key of ['storyboards', 'storyboard', 'shots', 'scenes', 'items']) {
@@ -160,43 +145,6 @@ export function extractStoryboardPreviews(document: JsonValue, sourcePath: strin
   return previews;
 }
 
-export function deriveStoryboardReadiness(artifacts: Artifact[], storyboardCount: number): StoryboardReadiness {
-  const storyboardFiles = artifacts.filter(isStoryboardArtifact).length;
-  const shotDescriptions = artifacts.filter((artifact) => artifact.name.toLowerCase() === 'shot_description.json').length;
-  const cameraPlans = artifacts.filter((artifact) => artifact.name.toLowerCase() === 'camera_tree.json').length;
-  const frames = artifacts.filter((artifact) => artifact.name.toLowerCase() === 'first_frame.png').length;
-  const clips = artifacts.filter((artifact) => artifact.name.toLowerCase() === 'video.mp4').length;
-  const finalVideos = artifacts.filter((artifact) => artifact.name.toLowerCase() === 'final_video.mp4').length;
-  const storyboards = checkpointStatus(storyboardCount, Math.max(storyboardFiles, 1));
-  const shots = checkpointStatus(shotDescriptions, storyboardCount);
-  const cameras = checkpointStatus(cameraPlans, storyboardFiles);
-  const readyToRender = storyboardCount > 0
-    && storyboards === 'ready'
-    && shots === 'ready'
-    && cameras === 'ready';
-  const hasPlanningOutput = storyboardCount > 0 || shotDescriptions > 0 || cameraPlans > 0;
-
-  return {
-    overall: readyToRender ? 'ready' : hasPlanningOutput ? 'partial' : 'missing',
-    readyToRender,
-    storyboards: {status: storyboards, count: storyboardCount},
-    shotDescriptions: {status: shots, count: shotDescriptions, expected: storyboardCount},
-    cameraPlans: {status: cameras, count: cameraPlans, expected: storyboardFiles},
-    render: {
-      started: frames > 0 || clips > 0 || finalVideos > 0,
-      frames: {status: renderCheckpointStatus(frames, storyboardCount), count: frames, expected: storyboardCount},
-      clips: {status: renderCheckpointStatus(clips, storyboardCount), count: clips, expected: storyboardCount},
-      finalVideo: {status: renderCheckpointStatus(finalVideos, 1), count: finalVideos, expected: 1},
-    },
-  };
-}
-
-export function activeRenderCheckpoint(stage: string): RenderCheckpoint {
-  const normalized = stage.toLowerCase();
-  if (normalized.includes('video_clip')) return 'clips';
-  if (normalized.includes('concat') || normalized.includes('final_video') || normalized === 'render_done') return 'finalVideo';
-  return 'frames';
-}
 
 export function isJsonObject(value: JsonValue): value is {[key: string]: JsonValue} {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -222,15 +170,6 @@ function isIndexListKey(key: string): boolean {
   return key.endsWith('_idxs') || key.endsWith('_indices');
 }
 
-function checkpointStatus(count: number, expected: number): ReadinessStatus {
-  if (expected <= 0 || count <= 0) return 'missing';
-  return count >= expected ? 'ready' : 'partial';
-}
-
-function renderCheckpointStatus(count: number, expected: number): ReadinessStatus {
-  if (count <= 0) return 'inactive';
-  return expected > 0 && count >= expected ? 'ready' : 'partial';
-}
 
 function normalizeArtifactPath(path: string): string {
   return path.replace(/\\/g, '/').replace(/^\.\//, '');

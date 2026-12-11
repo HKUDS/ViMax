@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {activeRenderCheckpoint, deriveStoryboardReadiness, extractStoryboardPreviews, formatStructuredValue, friendlyArtifactTitle, friendlyFieldLabel, isArtifactPathField, isJsonArtifact, relatedVisualArtifacts} from './artifactPresentation';
+import {extractStoryboardPreviews, formatStructuredValue, friendlyArtifactTitle, friendlyFieldLabel, isArtifactPathField, isJsonArtifact, relatedVisualArtifacts} from './artifactPresentation';
 import type {Artifact} from './types';
 
 const artifact: Artifact = {
@@ -45,64 +45,9 @@ describe('artifact presentation', () => {
     expect(isJsonArtifact(makeArtifact('idea2video/script.json'))).toBe(true);
   });
 
-  it('marks a complete storyboard package ready to render', () => {
-    const readiness = deriveStoryboardReadiness([
-      artifact,
-      makeArtifact('idea2video/scene_0/camera_tree.json'),
-      makeArtifact('idea2video/scene_0/shots/0/shot_description.json'),
-      makeArtifact('idea2video/scene_0/shots/1/shot_description.json'),
-      makeArtifact('idea2video/scene_0/shots/2/shot_description.json'),
-    ], 3);
-    expect(readiness.readyToRender).toBe(true);
-    expect(readiness.overall).toBe('ready');
-  });
-
-  it('keeps incomplete shot files out of render-ready state', () => {
-    const readiness = deriveStoryboardReadiness([
-      artifact,
-      makeArtifact('idea2video/scene_0/shots/0/shot_description.json'),
-    ], 3);
-    expect(readiness.readyToRender).toBe(false);
-    expect(readiness.overall).toBe('partial');
-    expect(readiness.shotDescriptions.status).toBe('partial');
-    expect(readiness.cameraPlans.status).toBe('missing');
-  });
-
-  it('marks an empty project as missing', () => {
-    expect(deriveStoryboardReadiness([], 0).overall).toBe('missing');
-  });
-
-  it('keeps render lights inactive before rendering starts', () => {
-    const readiness = deriveStoryboardReadiness([
-      artifact,
-      makeArtifact('idea2video/scene_0/camera_tree.json'),
-      makeArtifact('idea2video/scene_0/shots/0/shot_description.json'),
-    ], 1);
-    expect(readiness.readyToRender).toBe(true);
-    expect(readiness.render.started).toBe(false);
-    expect(readiness.render.frames.status).toBe('inactive');
-    expect(readiness.render.clips.status).toBe('inactive');
-    expect(readiness.render.finalVideo.status).toBe('inactive');
-  });
-
-  it('tracks partial and completed render output separately', () => {
-    const readiness = deriveStoryboardReadiness([
-      artifact,
-      makeArtifact('idea2video/scene_0/shots/0/first_frame.png'),
-      makeArtifact('idea2video/scene_0/shots/0/video.mp4'),
-      makeArtifact('idea2video/scene_0/shots/1/video.mp4'),
-      makeArtifact('idea2video/final_video.mp4'),
-    ], 2);
-    expect(readiness.render.started).toBe(true);
-    expect(readiness.render.frames.status).toBe('partial');
-    expect(readiness.render.clips.status).toBe('ready');
-    expect(readiness.render.finalVideo.status).toBe('ready');
-  });
-
-  it('maps live render stages to the light that should animate', () => {
-    expect(activeRenderCheckpoint('frame_start')).toBe('frames');
-    expect(activeRenderCheckpoint('video_clip_waiting_for_frames')).toBe('clips');
-    expect(activeRenderCheckpoint('concat_start')).toBe('finalVideo');
+  it('keeps sparse shot indices for matching files, with array order as a fallback', () => {
+    expect(extractStoryboardPreviews({shots: [{idx: 4, description: 'Wide'}, {description: 'Close'}]}, artifact.path)
+      .map((shot) => shot.shotIndex)).toEqual([4, 1]);
   });
 
   it('pairs shot documents with visual output from the same shot', () => {

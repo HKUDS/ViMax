@@ -46,6 +46,7 @@ async function loadConfig(repoRoot) {
     text = await readFile(configPath, 'utf8');
   } catch (error) {
     if (error?.code !== 'ENOENT') throw error;
+    text = await readFile(new URL('../configs/agent.example.yaml', import.meta.url), 'utf8');
   }
   const payload = text ? parse(text) : {};
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {

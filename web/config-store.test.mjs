@@ -26,6 +26,18 @@ async function fixture() {
 }
 
 describe('agent config store', () => {
+  it('initializes all five services on OpenRouter without copying keys', async () => {
+    const root = await fixture();
+    await rm(path.join(root, 'configs/agent.local.yaml'));
+    const initial = await readAgentConfig(root);
+    for (const section of Object.values(initial.sections)) {
+      expect(section.base_url).toBe('https://openrouter.ai/api/v1');
+      expect(section.model).toContain('/');
+      expect(section.has_api_key).toBe(false);
+    }
+    await saveAgentConfig(root, {sections: {llm: {model: 'example/custom'}}});
+    expect((await readAgentConfig(root)).sections.video).toEqual(initial.sections.video);
+  });
   it('never returns stored API keys', async () => {
     const root = await fixture();
     const config = await readAgentConfig(root);

@@ -10,7 +10,6 @@ import {
   Film,
   Folder,
   FolderPlus,
-  Files,
   Image as ImageIcon,
   Menu,
   Moon,
@@ -31,7 +30,7 @@ import {
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {deleteSession, getAgentConfig, getArtifacts, getSessions, saveAgentConfig, sendMessage, startAgent, stopAgent, subscribeToEvents, uploadWorkspaceFile} from './api';
-import {ArtifactsView, StoryboardPanel} from './ArtifactViews';
+import {ProjectArtifactsPanel} from './ArtifactViews';
 import {ComposerModels} from './ComposerModels';
 import {ResizablePanel} from './ResizablePanel';
 import {applyAgentEvent, composeAgentPrompt, createChatState, humanize} from './events';
@@ -41,7 +40,7 @@ import type {AgentConfig, Artifact, ChatState, ConfigSection, Message, SessionSu
 
 const CONTEXT_TARGET = 160_000;
 
-type WorkspaceView = 'workspace' | 'artifacts' | 'settings';
+type WorkspaceView = 'workspace' | 'settings';
 
 export default function App() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
@@ -54,8 +53,8 @@ export default function App() {
   const artifactRequest = useRef(0);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [storyboardPanelOpen, setStoryboardPanelOpen] = useState(false);
-  const [storyboardCount, setStoryboardCount] = useState(0);
+  const [panelPreference, setPanelPreference] = useState<boolean>();
+  const panelOpen = panelPreference ?? (artifacts.length > 0 && window.matchMedia('(min-width: 1041px)').matches);
   const [theme, setTheme] = useState<Theme>(() => resolveTheme(document.documentElement.dataset.theme, false));
   const [draft, setDraft] = useState('');
   const [workspaceUploads, setWorkspaceUploads] = useState<WorkspaceUpload[]>([]);
@@ -72,15 +71,8 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const filesAwaitingProject = useRef<File[]>([]);
 
-  const selectedSession = sessions.find((session) => session.sessionId === selectedSessionId);
   const slashMatches = useMemo(() => matchingSlashCommands(draft), [draft]);
   const showSlashCommands = shouldShowSlashCommands(draft, chat.busy);
-  const runningRender = useMemo(
-    () => [...chat.messages].reverse().find((message) => message.role === 'activity'
-      && message.status === 'running'
-      && (message.tool || '').toLowerCase().includes('render_video')),
-    [chat.messages],
-  );
 
   useEffect(() => {
     applyTheme(theme);
@@ -312,10 +304,6 @@ export default function App() {
           setWorkspaceView('workspace');
           setMobileSidebarOpen(false);
         }}
-        onArtifacts={() => {
-          setWorkspaceView('artifacts');
-          setMobileSidebarOpen(false);
-        }}
         onSettings={() => {
           setWorkspaceView('settings');
           setMobileSidebarOpen(false);
@@ -337,9 +325,8 @@ export default function App() {
             <span className="workspace-utility-spacer" />
             <div className="workspace-utility-actions">
               <ThemeToggle theme={theme} onToggle={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')} />
-              <button className="icon-button artifact-toggle" onClick={() => setStoryboardPanelOpen((value) => !value)} aria-label="Toggle storyboard preview">
-                <PanelRight size={18} />
-                {storyboardCount > 0 && <span className="count-badge">{storyboardCount}</span>}
+              <button className="library-toggle" onClick={() => setPanelPreference(!panelOpen)} aria-expanded={panelOpen} aria-controls="storyboard-panel">
+                <PanelRight size={16} />Artifacts
               </button>
             </div>
           </div>
@@ -355,8 +342,8 @@ export default function App() {
                 </button>
               )}
               <div className="workspace-title-copy">
-                <strong>{workspaceView === 'settings' ? 'Settings' : 'Artifacts'}</strong>
-                {workspaceView === 'settings' && <span>configs/agent.local.yaml</span>}
+                <strong>Settings</strong>
+                <span>configs/agent.local.yaml</span>
               </div>
             </div>
             <ThemeToggle theme={theme} onToggle={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')} />
@@ -374,8 +361,6 @@ export default function App() {
               </div>
             )}
           </div>
-        ) : workspaceView === 'artifacts' ? (
-          <ArtifactsView session={selectedSession} artifacts={artifacts} />
         ) : (
           <SettingsView />
         )}
@@ -467,12 +452,11 @@ export default function App() {
         </div>}
       </main>
 
-      <StoryboardPanel
-        open={storyboardPanelOpen && workspaceView === 'workspace'}
+      <ProjectArtifactsPanel
+        key={selectedSessionId}
+        open={panelOpen && workspaceView === 'workspace'}
         artifacts={artifacts}
-        activeRenderStage={runningRender?.stage}
-        onClose={() => setStoryboardPanelOpen(false)}
-        onCountChange={setStoryboardCount}
+        onClose={() => setPanelPreference(false)}
       />
       <DeleteProjectDialog
         session={pendingDelete}
@@ -501,7 +485,7 @@ export default function App() {
   );
 }
 
-function Sidebar({open, mobileOpen, sessions, selectedSessionId, activeView, onToggle, onMobileClose, onNew, onSelect, onWorkspace, onArtifacts, onSettings, onDelete}: {
+function Sidebar({open, mobileOpen, sessions, selectedSessionId, activeView, onToggle, onMobileClose, onNew, onSelect, onWorkspace, onSettings, onDelete}: {
   open: boolean;
   mobileOpen: boolean;
   sessions: SessionSummary[];
@@ -512,7 +496,6 @@ function Sidebar({open, mobileOpen, sessions, selectedSessionId, activeView, onT
   onNew: () => void;
   onSelect: (sessionId: string) => void;
   onWorkspace: () => void;
-  onArtifacts: () => void;
   onSettings: () => void;
   onDelete: (session: SessionSummary) => void;
 }) {
@@ -530,11 +513,10 @@ function Sidebar({open, mobileOpen, sessions, selectedSessionId, activeView, onT
         <nav className="primary-nav" aria-label="Primary navigation">
           <button onClick={onNew}><FolderPlus size={17} /><span>New project</span></button>
           <button className={activeView === 'workspace' ? 'is-active' : ''} onClick={onWorkspace}><Folder size={17} /><span>Workspace</span></button>
-          <button className={activeView === 'artifacts' ? 'is-active' : ''} onClick={onArtifacts}><Files size={17} /><span>Artifacts</span></button>
           <button className={activeView === 'settings' ? 'is-active' : ''} onClick={onSettings}><Settings size={17} /><span>Settings</span></button>
         </nav>
         <div className="session-section">
-          <div className="section-label"><span>Projects</span><span>{sessions.length}</span></div>
+          <div className="section-label"><span>Projects</span></div>
           <div className="session-list">
             {sessions.map((session) => (
               <div
@@ -567,7 +549,7 @@ function Sidebar({open, mobileOpen, sessions, selectedSessionId, activeView, onT
 function EmptyState({theme}: {theme: Theme}) {
   return (
     <section className="empty-state">
-      <img className="empty-state-logo" src={theme === 'dark' ? '/vimax-light.svg' : '/vimax-dark.svg'} alt="ViMax" />
+      <img className="empty-state-logo" src={theme === 'dark' ? '/vimax-light.svg' : '/vimax-dark.svg'} alt="ViMax" draggable={false} />
       <h1>What should we create?</h1>
     </section>
   );

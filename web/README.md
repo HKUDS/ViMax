@@ -2,6 +2,10 @@
 
 The Web workspace uses the existing ViMax agent loop and JSONL event stream. It does not implement workflow decisions in the browser.
 
+New workspaces use OpenRouter for chat, images, video, embeddings and reranking. Set your keys in Settings or the environment. An existing private configuration is not migrated.
+
+Open **Artifacts** at the top right of the workspace. **Storyboard** pairs each shot with its frames and clips. **Files** includes project documents, uploads and renders; expand a document to read it or select an image or video to preview it.
+
 From the `ViMax` repository root, create the private local agent configuration once:
 
 ```bash

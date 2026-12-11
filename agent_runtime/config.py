@@ -25,7 +25,8 @@ DEFAULT_RERANKER_MODEL = "BAAI/bge-reranker-v2-m3"
 def load_agent_config(workspace_root: str | Path = ".") -> dict[str, Any]:
     path = Path(workspace_root).resolve() / "configs" / "agent.local.yaml"
     if not path.exists():
-        return {}
+        # Only new workspaces inherit the template; keep existing private provider/key pairs intact.
+        path = Path(__file__).resolve().parents[1] / "configs" / "agent.example.yaml"
     try:
         payload = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:

@@ -1,377 +1,145 @@
-import {useEffect, useMemo, useState} from 'react';
-import {ChevronDown, ChevronUp, FileJson, Film, Files, Image as ImageIcon, Maximize2, Video, X} from 'lucide-react';
-import {getJsonArtifact} from './api';
+import {useEffect, useMemo, useRef, useState} from 'react';
+import {ChevronRight, FileText, Film, FolderOpen, GalleryHorizontalEnd, Image as ImageIcon, Play, X} from 'lucide-react';
 import {ResizablePanel} from './ResizablePanel';
-import {
-  activeRenderCheckpoint,
-  deriveStoryboardReadiness,
-  extractStoryboardPreviews,
-  formatStructuredValue,
-  friendlyArtifactTitle,
-  friendlyFieldLabel,
-  isJsonArtifact,
-  isJsonObject,
-  isJsonPrimitive,
-  isArtifactPathField,
-  isStoryboardArtifact,
-  relatedVisualArtifacts,
-  structuredRecordTitle,
-  type ReadinessStatus,
-  type StoryboardPreview,
-} from './artifactPresentation';
-import type {Artifact, JsonValue, SessionSummary} from './types';
+import {extractStoryboardPreviews, formatStructuredValue, friendlyArtifactTitle, friendlyFieldLabel,
+  isArtifactPathField, isJsonArtifact, isJsonObject, isJsonPrimitive, isStoryboardArtifact,
+  relatedVisualArtifacts, structuredRecordTitle} from './artifactPresentation';
+import type {Artifact, JsonValue} from './types';
 
-export function ArtifactsView({session, artifacts}: {session?: SessionSummary; artifacts: Artifact[]}) {
-  const jsonArtifacts = useMemo(
-    () => artifacts.filter(isJsonArtifact).sort((left, right) => left.path.localeCompare(right.path, undefined, {numeric: true})),
-    [artifacts],
-  );
-  const [selectedPath, setSelectedPath] = useState('');
-  const selected = jsonArtifacts.find((artifact) => artifact.path === selectedPath) || jsonArtifacts[0];
-  const [document, setDocument] = useState<JsonValue>();
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [view, setView] = useState<'all' | 'documents' | 'visuals'>('all');
-  const [previewArtifact, setPreviewArtifact] = useState<Artifact>();
-  const mediaArtifacts = useMemo(
-    () => artifacts
-      .filter((artifact) => artifact.kind === 'image' || artifact.kind === 'video')
-      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)),
-    [artifacts],
-  );
-  const relatedMedia = useMemo(
-    () => selected ? relatedVisualArtifacts(selected, mediaArtifacts) : [],
-    [selected, mediaArtifacts],
-  );
+type Preview = (artifact: Artifact) => void;
 
-  useEffect(() => {
-    setSelectedPath((current) => jsonArtifacts.some((artifact) => artifact.path === current) ? current : jsonArtifacts[0]?.path || '');
-  }, [jsonArtifacts]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setDocument(undefined);
-    setError('');
-    if (!selected) return () => { cancelled = true; };
-    setLoading(true);
-    void getJsonArtifact(selected)
-      .then((payload) => !cancelled && setDocument(payload))
-      .catch((reason) => !cancelled && setError(reason instanceof Error ? reason.message : String(reason)))
-      .finally(() => !cancelled && setLoading(false));
-    return () => { cancelled = true; };
-  }, [selected?.path, selected?.updatedAt]);
-
-  return (
-    <section className="artifacts-view">
-      <header>
-        <div><span>Generated files</span><h1>{session ? projectTitle(session) : 'Artifacts'}</h1></div>
-        <span className="artifact-file-count">{jsonArtifacts.length} documents · {mediaArtifacts.length} visuals</span>
-      </header>
-      <div className="artifact-view-switcher" role="tablist" aria-label="Artifact type">
-        {(['all', 'documents', 'visuals'] as const).map((option) => (
-          <button
-            key={option}
-            role="tab"
-            aria-selected={view === option}
-            className={view === option ? 'is-selected' : ''}
-            onClick={() => setView(option)}
-          >
-            {option === 'all' ? 'All' : option === 'documents' ? 'Documents' : 'Visuals'}
-          </button>
-        ))}
+export function ProjectArtifactsPanel({open, artifacts, onClose}: {
+  open: boolean; artifacts: Artifact[]; onClose: () => void;
+}) {
+  const [preferred, setPreferred] = useState<'storyboard' | 'files'>();
+  const [preview, setPreview] = useState<Artifact>();
+  const files = useMemo(() => artifacts.filter((a) => a.name.toLowerCase() !== 'render_status.json')
+    .sort((a, b) => a.path.localeCompare(b.path, undefined, {numeric: true})), [artifacts]);
+  const boards = files.filter(isStoryboardArtifact);
+  const tab = preferred ?? (boards.length || !files.length ? 'storyboard' : 'files');
+  const [scene, setScene] = useState('');
+  const board = boards.find((a) => a.path === scene) ?? boards[0];
+  return <ResizablePanel side="storyboard" showGrip={open} className={'storyboard-panel project-library' + (open ? ' is-open' : '')}>
+    {open && <>
+      <header><strong>Artifacts</strong><button className="icon-button" onClick={onClose} aria-label="Close artifacts"><X size={17}/></button></header>
+      <div className="library-switch" role="group" aria-label="Artifact view">
+        <button aria-pressed={tab === 'storyboard'} onClick={() => setPreferred('storyboard')}><GalleryHorizontalEnd size={15}/>Storyboard</button>
+        <button aria-pressed={tab === 'files'} onClick={() => setPreferred('files')}><FolderOpen size={15}/>Files</button>
       </div>
-      {!session ? (
-        <ArtifactsEmpty title="Select a project" detail="Project files appear here after planning" />
-      ) : (
-        <>
-          {(view === 'all' || view === 'documents') && (
-            <section className="artifact-content-section">
-              {view === 'all' && <SectionHeading title="Project artifacts" detail="Documents with related visuals" />}
-              {jsonArtifacts.length === 0 ? (
-                <ArtifactsEmpty title="No structured files yet" detail="JSON artifacts appear here after planning" />
-              ) : (
-                <div className="artifact-browser">
-                  <nav className="artifact-document-list" aria-label="Generated JSON files">
-                    <div className="artifact-document-list-title"><span>Documents</span><span>{jsonArtifacts.length}</span></div>
-                    {jsonArtifacts.map((artifact) => (
-                      <button
-                        key={artifact.path}
-                        className={artifact.path === selected?.path ? 'is-selected' : ''}
-                        onClick={() => setSelectedPath(artifact.path)}
-                      >
-                        <FileJson size={16} />
-                        <span><strong>{friendlyArtifactTitle(artifact)}</strong><small>{formatBytes(artifact.size)}</small></span>
-                      </button>
-                    ))}
-                  </nav>
-                  <article className={`artifact-document ${view === 'all' ? 'has-related-visuals' : ''}`}>
-                    {selected && (
-                      <header>
-                        <div><span>Structured view</span><h2>{friendlyArtifactTitle(selected)}</h2></div>
-                        <small>{formatBytes(selected.size)}</small>
-                      </header>
-                    )}
-                    <div className="artifact-document-layout">
-                      <div className="artifact-structured-content">
-                        {loading ? (
-                          <div className="artifact-document-state">Loading document…</div>
-                        ) : error ? (
-                          <div className="artifact-document-state is-error">{error}</div>
-                        ) : document !== undefined && selected ? (
-                          <StructuredDocument value={document} artifact={selected} />
-                        ) : null}
-                      </div>
-                      {view === 'all' && (
-                        <RelatedVisuals artifacts={relatedMedia} onPreview={setPreviewArtifact} />
-                      )}
-                    </div>
-                  </article>
-                </div>
-              )}
-            </section>
-          )}
-          {view === 'visuals' && (
-            <VisualArtifacts artifacts={mediaArtifacts} onPreview={setPreviewArtifact} />
-          )}
-        </>
-      )}
-      {previewArtifact && <MediaPreviewDialog artifact={previewArtifact} onClose={() => setPreviewArtifact(undefined)} />}
-    </section>
-  );
+      <div className="library-scroll" key={tab}>
+        {tab === 'storyboard' ? board ? <>
+          <div className="library-section-label">{boards.length === 1 ? sceneName(board) :
+            <select aria-label="Storyboard scene" value={board.path} onChange={(e) => setScene(e.target.value)}>
+              {boards.map((b) => <option key={b.path} value={b.path}>{sceneName(b)} · {b.path.split('/')[0]}</option>)}
+            </select>}</div>
+          <ShotList key={board.url} board={board} files={files} onPreview={setPreview}/>
+        </> : <div className="library-empty"><GalleryHorizontalEnd size={22}/>No storyboard yet</div> :
+          <FileLibrary files={files} onPreview={setPreview}/>}
+      </div>
+      {preview && <MediaPreviewDialog artifact={preview} onClose={() => setPreview(undefined)} />}
+    </>}
+  </ResizablePanel>;
 }
 
-function VisualArtifacts({artifacts, onPreview}: {artifacts: Artifact[]; onPreview: (artifact: Artifact) => void}) {
-  return (
-    <section className="artifact-visuals">
-      {artifacts.length > 0 ? (
-        <div className="render-grid">
-          {artifacts.map((artifact) => (
-            <article key={artifact.path} className="render-item">
-              <button className="render-media" onClick={() => onPreview(artifact)} aria-label={`Preview ${artifact.name}`}>
-                {artifact.kind === 'image'
-                  ? <img src={mediaUrl(artifact)} alt={artifact.name} />
-                  : <video src={mediaUrl(artifact)} muted playsInline preload="metadata" />}
-                <i>{artifact.kind === 'video' ? <Video size={15} /> : <ImageIcon size={15} />}</i>
-              </button>
-              <span className="render-copy">
-                <strong>{visualArtifactLabel(artifact)}</strong>
-                <small>{formatBytes(artifact.size)}</small>
-              </span>
-            </article>
-          ))}
-        </div>
-      ) : (
-        <div className="renders-empty">
-          <Film size={24} />
-          <strong>No visual artifacts yet</strong>
-          <span>Images and videos appear here during rendering</span>
-        </div>
-      )}
-    </section>
-  );
+function sceneName(file: Artifact) {
+  const match = file.path.match(/(?:^|\/)scene_(\d+)(?:\/|$)/i);
+  return match ? 'Scene ' + (Number(match[1]) + 1) : 'Scene 1';
 }
 
-function RelatedVisuals({artifacts, onPreview}: {artifacts: Artifact[]; onPreview: (artifact: Artifact) => void}) {
-  return (
-    <aside className="artifact-related-visuals" aria-label="Related visuals">
-      <header>
-        <div><span>Related visuals</span><strong>{artifacts.length}</strong></div>
-        <small>{artifacts.length > 0 ? 'Select to preview' : 'Awaiting render'}</small>
-      </header>
-      {artifacts.length > 0 ? (
-        <div className="related-visual-grid">
-          {artifacts.map((artifact) => (
-            <button key={artifact.path} onClick={() => onPreview(artifact)} aria-label={`Preview ${visualArtifactLabel(artifact)}`}>
-              <span>
-                {artifact.kind === 'image'
-                  ? <img src={mediaUrl(artifact)} alt={visualArtifactLabel(artifact)} />
-                  : <video src={mediaUrl(artifact)} muted playsInline preload="metadata" />}
-                <i><Maximize2 size={14} /></i>
-              </span>
-              <strong>{visualArtifactLabel(artifact)}</strong>
-              <small>{formatBytes(artifact.size)}</small>
-            </button>
-          ))}
-        </div>
-      ) : (
-        <div className="related-visual-empty">
-          <ImageIcon size={19} />
-          <span>Matching images and clips will appear alongside this document.</span>
-        </div>
-      )}
-    </aside>
-  );
+function useDocument(file: Artifact) {
+  const url = mediaUrl(file);
+  const json = isJsonArtifact(file);
+  const [state, setState] = useState<{value?: JsonValue; error?: string; url: string}>();
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(url, {signal: controller.signal}).then(async (reply) => {
+      if (!reply.ok) throw new Error('Could not load this file.');
+      return json ? await reply.json() as JsonValue : await reply.text();
+    }).then((value) => { if (!controller.signal.aborted) setState({url, value}); })
+      .catch(() => { if (!controller.signal.aborted) setState({url, error: 'Could not load this file.'}); });
+    return () => controller.abort();
+  }, [url, json]);
+  return state?.url === url ? state : undefined;
+}
+
+function ShotList({board, files, onPreview}: {board: Artifact; files: Artifact[]; onPreview: Preview}) {
+  const doc = useDocument(board);
+  if (!doc || doc.error) return <p className="library-note">{doc?.error || 'Loading storyboard…'}</p>;
+  const shots = extractStoryboardPreviews(doc.value ?? null, board.path);
+  if (!shots.length) return <p className="library-note">No shot descriptions yet</p>;
+  const prefix = board.path.slice(0, -board.name.length) + 'shots/';
+  return <ol className="library-shots">{shots.map((shot) => {
+    const items = files.filter((file) => file.path.startsWith(prefix + shot.shotIndex + '/'));
+    const lead = items.find((a) => a.name === 'first_frame.png') || items.find((a) => a.kind === 'image') || items.find((a) => a.kind === 'video');
+    const rest = items.filter((a) => a !== lead);
+    return <li key={shot.id}>
+      <h3>Shot {String(shot.shotIndex + 1).padStart(2, '0')}</h3>
+      {lead && <button className="shot-still" onClick={() => onPreview(lead)} aria-label={'Preview ' + visualArtifactLabel(lead)}>
+        {lead.kind === 'video' ? <><video src={mediaUrl(lead)} muted playsInline preload="metadata"/><Play size={20}/></> :
+          <img src={mediaUrl(lead)} loading="lazy" alt={'Keyframe for shot ' + (shot.shotIndex + 1)}/>}
+      </button>}
+      <p>{shot.description}</p>
+      {rest.length > 0 && <details className="shot-assets"><summary><ChevronRight size={14}/>Shot files <small>{rest.length}</small></summary>
+        {rest.map((file) => <FileItem key={file.url} file={file} onPreview={onPreview}/>)}
+      </details>}
+    </li>;
+  })}</ol>;
+}
+
+function FileLibrary({files, onPreview}: {files: Artifact[]; onPreview: Preview}) {
+  const groups = new Map<string, Artifact[]>();
+  for (const file of files) {
+    const match = file.path.match(/^(.*?scene_\d+)\//i);
+    const id = match?.[1] || '';
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id)!.push(file);
+  }
+  if (!files.length) return <div className="library-empty"><FolderOpen size={22}/>No files yet</div>;
+  const media = files.filter((a) => a.kind !== 'document');
+  return <>{[...groups].sort(([a], [b]) => a.localeCompare(b, undefined, {numeric: true})).map(([group, entries]) =>
+    <section key={group} className="library-file-group">
+      <h3 className="library-section-label">{group ? sceneName(entries[0]) : 'Project files'}</h3>
+      {entries.map((file) => <FileItem key={file.url} file={file} media={media} onPreview={onPreview}/>)}
+    </section>)}</>;
+}
+
+function FileItem({file, onPreview, media}: {file: Artifact; onPreview: Preview; media?: Artifact[]}) {
+  const [expanded, setExpanded] = useState(false);
+  if (file.kind !== 'document') return <button className="library-media-row" onClick={() => onPreview(file)}>
+    {file.kind === 'video' ? <Film size={15}/> : <ImageIcon size={15}/>}
+    <span>{visualArtifactLabel(file)}</span><small>{formatBytes(file.size)}</small>
+  </button>;
+  const related = media && expanded ? relatedVisualArtifacts(file, media) : [];
+  return <details className="library-document" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+    <summary><FileText size={15}/><span>{friendlyArtifactTitle(file)}</span><ChevronRight size={14}/></summary>
+    {expanded && <div className="library-document-body"><DocumentBody file={file}/>
+      {related.map((item) => <FileItem key={item.url} file={item} onPreview={onPreview}/>)}
+    </div>}
+  </details>;
+}
+
+function DocumentBody({file}: {file: Artifact}) {
+  const doc = useDocument(file);
+  if (!doc || doc.error) return <p className="library-note">{doc?.error || 'Loading…'}</p>;
+  if (!isJsonArtifact(file)) return <p className="library-text">{String(doc.value ?? '')}</p>;
+  return <StructuredDocument artifact={file} value={doc.value ?? null}/>;
 }
 
 function MediaPreviewDialog({artifact, onClose}: {artifact: Artifact; onClose: () => void}) {
+  const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
-
-  return (
-    <div className="media-preview-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section className="media-preview-dialog" role="dialog" aria-modal="true" aria-label={`Preview ${visualArtifactLabel(artifact)}`}>
-        <header>
-          <div><strong>{visualArtifactLabel(artifact)}</strong><span>{formatBytes(artifact.size)}</span></div>
-          <button className="icon-button" onClick={onClose} aria-label="Close preview"><X size={18} /></button>
-        </header>
-        <div className="media-preview-stage">
-          {artifact.kind === 'image'
-            ? <img src={mediaUrl(artifact)} alt={visualArtifactLabel(artifact)} />
-            : <video src={mediaUrl(artifact)} controls autoPlay playsInline preload="metadata" />}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function SectionHeading({title, detail}: {title: string; detail: string}) {
-  return <header className="artifact-section-heading"><h2>{title}</h2><span>{detail}</span></header>;
-}
-
-export function StoryboardPanel({open, artifacts, activeRenderStage, onClose, onCountChange}: {
-  open: boolean;
-  artifacts: Artifact[];
-  activeRenderStage?: string;
-  onClose: () => void;
-  onCountChange: (count: number) => void;
-}) {
-  const storyboardArtifacts = useMemo(
-    () => artifacts.filter(isStoryboardArtifact).sort((left, right) => left.path.localeCompare(right.path, undefined, {numeric: true})),
-    [artifacts],
-  );
-  const [previews, setPreviews] = useState<StoryboardPreview[]>([]);
-  const [index, setIndex] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let cancelled = false;
-    setError('');
-    setIndex(0);
-    if (storyboardArtifacts.length === 0) {
-      setLoading(false);
-      setPreviews([]);
-      onCountChange(0);
-      return () => { cancelled = true; };
-    }
-    setLoading(true);
-    void Promise.allSettled(storyboardArtifacts.map(async (artifact) => ({
-      artifact,
-      document: await getJsonArtifact(artifact),
-    }))).then((results) => {
-      if (cancelled) return;
-      const loaded = results.flatMap((result) => result.status === 'fulfilled'
-        ? extractStoryboardPreviews(result.value.document, result.value.artifact.path)
-        : []);
-      setPreviews(loaded);
-      onCountChange(loaded.length);
-      if (loaded.length === 0 && results.some((result) => result.status === 'rejected')) {
-        setError('Storyboard descriptions could not be loaded');
-      }
-    }).finally(() => !cancelled && setLoading(false));
-    return () => { cancelled = true; };
-  }, [storyboardArtifacts, onCountChange]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'ArrowUp') setIndex((current) => Math.max(0, current - 1));
-      if (event.key === 'ArrowDown') setIndex((current) => Math.min(previews.length - 1, current + 1));
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, previews.length]);
-
-  const current = previews[index];
-  const readiness = useMemo(
-    () => deriveStoryboardReadiness(artifacts, previews.length),
-    [artifacts, previews.length],
-  );
-  const activeCheckpoint = activeRenderStage ? activeRenderCheckpoint(activeRenderStage) : undefined;
-  return (
-    <ResizablePanel side="storyboard" showGrip={open} className={`storyboard-panel ${open ? 'is-open' : ''}`}>
-      <header>
-        <div><strong>Storyboard</strong><span>{previews.length > 0 ? `${index + 1} of ${previews.length}` : 'Preview'}</span></div>
-        <button className="icon-button" onClick={onClose} aria-label="Close storyboard preview"><X size={18} /></button>
-      </header>
-      <section className="render-readiness" aria-label="Render readiness">
-        <div className="render-readiness-summary">
-          <strong>{readiness.readyToRender ? 'Ready to render' : 'Planning incomplete'}</strong>
-        </div>
-        <div className="render-checkpoints">
-          <ReadinessCheckpoint
-            label="Storyboards"
-            detail={readiness.storyboards.count === 1 ? '1 shot' : `${readiness.storyboards.count} shots`}
-            status={readiness.storyboards.status}
-          />
-          <ReadinessCheckpoint
-            label="Shot descriptions"
-            detail={`${readiness.shotDescriptions.count}/${readiness.shotDescriptions.expected || 0}`}
-            status={readiness.shotDescriptions.status}
-          />
-          <ReadinessCheckpoint
-            label="Camera plans"
-            detail={`${readiness.cameraPlans.count}/${readiness.cameraPlans.expected || 0}`}
-            status={readiness.cameraPlans.status}
-          />
-        </div>
-        <div className="render-stage-heading">
-          <span>Render</span>
-          <small>{activeRenderStage ? 'Generating' : readiness.render.finalVideo.status === 'ready' ? 'Complete' : readiness.render.started ? 'Partial' : 'Not started'}</small>
-        </div>
-        <div className="render-checkpoints">
-          <ReadinessCheckpoint
-            label="Keyframes"
-            detail={`${readiness.render.frames.count}/${readiness.render.frames.expected || 0}`}
-            status={readiness.render.frames.status}
-            generating={activeCheckpoint === 'frames'}
-          />
-          <ReadinessCheckpoint
-            label="Video clips"
-            detail={`${readiness.render.clips.count}/${readiness.render.clips.expected || 0}`}
-            status={readiness.render.clips.status}
-            generating={activeCheckpoint === 'clips'}
-          />
-          <ReadinessCheckpoint
-            label="Final video"
-            detail={readiness.render.finalVideo.status === 'ready' ? 'Ready' : 'Pending'}
-            status={readiness.render.finalVideo.status}
-            generating={activeCheckpoint === 'finalVideo'}
-          />
-        </div>
-      </section>
-      <div className="storyboard-description" aria-live="polite">
-        {loading ? <span>Loading storyboard…</span> : error ? <span className="is-error">{error}</span> : current ? <p>{current.description}</p> : <span>No storyboard descriptions yet</span>}
-      </div>
-      <footer>
-        <button onClick={() => setIndex((currentIndex) => Math.max(0, currentIndex - 1))} disabled={index === 0 || previews.length === 0} aria-label="Previous storyboard">
-          <ChevronUp size={17} /><span>Previous</span>
-        </button>
-        <button onClick={() => setIndex((currentIndex) => Math.min(previews.length - 1, currentIndex + 1))} disabled={index >= previews.length - 1 || previews.length === 0} aria-label="Next storyboard">
-          <ChevronDown size={17} /><span>Next</span>
-        </button>
-      </footer>
-    </ResizablePanel>
-  );
-}
-
-function ReadinessCheckpoint({label, detail, status, generating = false}: {label: string; detail: string; status: ReadinessStatus; generating?: boolean}) {
-  return (
-    <div className="render-checkpoint">
-      <StatusLight status={status} generating={generating} />
-      <span>{label}</span>
-      <small>{detail}</small>
-    </div>
-  );
-}
-
-function StatusLight({status, generating = false}: {status: ReadinessStatus; generating?: boolean}) {
-  return <i className={`status-light is-${status} ${generating ? 'is-generating' : ''}`} aria-label={generating ? `${status}, generating` : status} />;
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return <dialog ref={ref} className="library-lightbox" aria-label={visualArtifactLabel(artifact)}
+    onCancel={onClose} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
+    <header><strong>{visualArtifactLabel(artifact)}</strong>
+      <button className="icon-button" aria-label="Close preview" onClick={onClose}><X size={18}/></button>
+    </header>
+    {artifact.kind === 'image' ? <img src={mediaUrl(artifact)} alt={visualArtifactLabel(artifact)}/> :
+      <video src={mediaUrl(artifact)} controls autoPlay playsInline/>}
+  </dialog>;
 }
 
 function StructuredDocument({value, artifact}: {value: JsonValue; artifact: Artifact}) {
@@ -435,23 +203,11 @@ function StructuredField({label, value}: {label: string; value: string}) {
   );
 }
 
-function ArtifactsEmpty({title, detail}: {title: string; detail: string}) {
-  return (
-    <div className="artifacts-empty">
-      <Files size={24} />
-      <strong>{title}</strong>
-      <span>{detail}</span>
-    </div>
-  );
-}
 
 function isPrimitiveArray(value: JsonValue): value is Array<string | number | boolean | null> {
   return Array.isArray(value) && value.every(isJsonPrimitive);
 }
 
-function projectTitle(session: SessionSummary): string {
-  return session.projectName || session.idea || session.summary || 'Untitled video';
-}
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;

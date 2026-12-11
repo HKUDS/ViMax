@@ -33,6 +33,13 @@ from agent_runtime.config import (
 
 
 class AgentConfigTests(unittest.TestCase):
+    def test_new_workspace_uses_openrouter_template(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {}, clear=True):
+            for base in [llm_base_url, image_base_url, video_base_url, embedding_base_url, reranker_base_url]:
+                self.assertEqual(base(tmp), "https://openrouter.ai/api/v1")
+            self.assertEqual(llm_model(tmp), "openai/gpt-4o")
+            self.assertEqual(llm_api_key(tmp), "")
+
     def setUp(self):
         load_agent_config.cache_clear()
 

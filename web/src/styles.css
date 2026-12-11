@@ -456,6 +456,8 @@ a:focus-visible {
 }
 
 .empty-state {
+  -webkit-user-select: none;
+  user-select: none;
   display: flex;
   width: min(760px, calc(100% - 40px));
   min-height: 100%;
@@ -468,6 +470,7 @@ a:focus-visible {
 }
 
 .empty-state-logo {
+  pointer-events: none;
   display: block;
   width: 58px;
   height: 58px;
@@ -3060,6 +3063,53 @@ html[data-theme='dark'] .storyboard-panel > footer button:hover:not(:disabled) {
   }
 }
 
+.library-toggle, .library-switch button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  border: 0; border-radius: 5px; color: var(--muted); background: transparent; font: inherit; font-size: 12px; cursor: pointer;
+}
+.library-toggle { height: 32px; padding-inline: 8px; }
+.library-toggle:hover, .library-toggle[aria-expanded='true'] { background: var(--surface-soft); color: var(--ink); }
+.project-library > header { min-height: 54px; padding: 10px 14px 4px; border-bottom: 0; }
+.project-library > header strong { font-size: 15px; }
+.project-library { color: var(--ink); }
+.library-switch {
+  display: flex; align-items: center; flex: none; gap: 4px; padding: 6px 14px 11px;
+  border-bottom: 1px solid var(--line);
+}
+.library-switch button { height: 28px; padding: 0 9px; }
+.library-switch button[aria-pressed='true'] { color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.library-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px; scrollbar-width: thin; }
+.library-section-label { font-size: 12px; font-weight: 650; color: var(--muted); margin: 0 0 10px; }
+.library-section-label select { max-width: 100%; color: var(--ink); background: var(--surface); border: 1px solid var(--line); padding: 4px 6px; border-radius: 5px; font: inherit; }
+.library-shots { list-style: none; padding: 0; margin: 0; }
+.library-shots > li + li { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.library-shots h3 { font-size: 14px; margin: 0 0 8px; }
+.library-shots p, .library-text { margin: 8px 0; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.library-text { white-space: pre-wrap; }
+.shot-still { position: relative; display: block; width: 100%; padding: 0; aspect-ratio: 16/9; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--surface-soft); cursor: zoom-in; }
+.shot-still img, .shot-still video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.shot-still svg { position: absolute; inset: 0; margin: auto; color: white; }
+.library-file-group + .library-file-group { margin-top: 22px; }
+.library-media-row, .library-document > summary, .shot-assets > summary {
+  display: flex; width: 100%; align-items: center; gap: 8px; padding: 8px 1px; margin: 0;
+  color: var(--ink); background: transparent; border: 0; font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+}
+.library-document > summary::-webkit-details-marker, .shot-assets > summary::-webkit-details-marker { display: none; }
+.library-media-row span, .library-document > summary span { flex: 1; overflow-wrap: anywhere; min-width: 0; }
+.library-media-row small, .shot-assets > summary, .library-note { color: var(--muted); font-size: 12px; }
+.library-media-row svg, .library-document > summary svg { flex: none; color: var(--muted); }
+.library-document[open] > summary svg:last-child, .shot-assets[open] > summary svg { transform: rotate(90deg); }
+.library-document-body { padding: 4px 0 10px 8px; border-left: 1px solid var(--line); }
+.library-document-body .structured-fields { grid-template-columns: minmax(0, 1fr); }
+.library-document-body .structured-field { min-width: 0; overflow-wrap: anywhere; }
+.library-document-body .structured-record h3 { font-size: 13px; }
+.library-empty { display: grid; justify-items: center; gap: 10px; padding: 42px 10px; color: var(--muted); font-size: 13px; }
+.library-lightbox { padding: 0; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--surface);
+  width: fit-content; max-width: 94vw; max-height: 92dvh; margin: auto; }
+.library-lightbox::backdrop { background: rgb(0 0 0 / 65%); }
+.library-lightbox header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 10px; font-size: 13px; }
+.library-lightbox img, .library-lightbox video { display: block; width: auto; max-width: 92vw; max-height: 77dvh; object-fit: contain; }
 .panel-grip {
   position: absolute; z-index: 2; inset-block: 0; width: 8px;
   touch-action: none; cursor: col-resize; user-select: none;
