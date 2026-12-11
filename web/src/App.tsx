@@ -409,7 +409,7 @@ export default function App() {
                   void submit();
                 }
               }}
-              placeholder={chat.busy ? 'Guide this turn…' : 'Describe what you want to make'}
+              placeholder={chat.busy ? 'Guide this turn…' : 'Turn an idea, script, or novel into a video…'}
               aria-label="Message ViMax"
               rows={1}
             />

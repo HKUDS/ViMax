@@ -93,10 +93,10 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 ## Web UI
 
 <div align="center">
-  <img src="assets/vimax-web-ui.png" width="100%" alt="ViMax Web UI workspace">
+  <img src="assets/vimax-web-ui.png" width="100%" alt="ViMax chat workspace with the model picker and an Apollo storyboard preview">
 </div>
 
-Chat with ViMax, inspect project artifacts, browse storyboards shot by shot, and track rendering in the browser.
+Chat with ViMax, inspect project artifacts, browse storyboards shot by shot, and track rendering in the browser. The example storyboard uses NASA Apollo photographs.
 
 ## Quick start
 

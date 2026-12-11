@@ -88,10 +88,10 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 ## Web UI
 
 <div align="center">
-  <img src="assets/vimax-web-ui.png" width="100%" alt="ViMax Web UI 工作区">
+  <img src="assets/vimax-web-ui.png" width="100%" alt="ViMax 对话工作区，输入栏内可选模型，右侧预览阿波罗主题分镜">
 </div>
 
-在浏览器中与 ViMax 对话，查看项目产物、逐镜预览分镜并跟踪渲染进度。
+在浏览器中与 ViMax 对话，查看项目产物、逐镜预览分镜并跟踪渲染进度。图中示例分镜使用 NASA 阿波罗任务的档案照片。
 
 <a name="quick-start"></a>
 
