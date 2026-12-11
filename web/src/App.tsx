@@ -3,7 +3,7 @@ import {
   ArrowUp,
   Brain,
   Braces,
-  CircleStop,
+  Pause,
   Clock3,
   FilePenLine,
   FileText,
@@ -32,6 +32,8 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {deleteSession, getAgentConfig, getArtifacts, getSessions, saveAgentConfig, sendMessage, startAgent, stopAgent, subscribeToEvents, uploadWorkspaceFile} from './api';
 import {ArtifactsView, StoryboardPanel} from './ArtifactViews';
+import {ComposerModels} from './ComposerModels';
+import {ResizablePanel} from './ResizablePanel';
 import {applyAgentEvent, composeAgentPrompt, createChatState, humanize} from './events';
 import {matchingSlashCommands, shouldShowSlashCommands, type SlashCommandMatch} from './slashCommands';
 import {applyTheme, resolveTheme, THEME_STORAGE_KEY, type Theme} from './theme';
@@ -68,6 +70,7 @@ export default function App() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const filesAwaitingProject = useRef<File[]>([]);
 
   const selectedSession = sessions.find((session) => session.sessionId === selectedSessionId);
   const slashMatches = useMemo(() => matchingSlashCommands(draft), [draft]);
@@ -196,6 +199,9 @@ export default function App() {
       setWorkspaceView('workspace');
       setNewProjectOpen(false);
       setNewProjectName('');
+      const files = filesAwaitingProject.current;
+      filesAwaitingProject.current = [];
+      if (files.length) await uploadFiles(files, sessionId);
       textareaRef.current?.focus();
     } catch (error) {
       setNewProjectError(error instanceof Error ? error.message : String(error));
@@ -206,13 +212,13 @@ export default function App() {
 
   async function submit() {
     const text = draft.trim();
-    if (!text || chat.busy || uploadingFiles || submitting.current) return;
+    if (!text || (chat.busy && !chat.turnId) || uploadingFiles || submitting.current) return;
     submitting.current = true;
     const before = selectedRef.current;
     let target = before;
     setLoadError('');
     try {
-      const {sessionId} = await startAgent(before ? {sessionId: before} : {newSession: true});
+      const {sessionId} = chat.busy ? {sessionId: before} : await startAgent(before ? {sessionId: before} : {newSession: true});
       if (selectedRef.current !== before) return;
       target = sessionId;
       if (!before) {
@@ -220,9 +226,9 @@ export default function App() {
         await refreshSessions();
       }
       const outbound = composeAgentPrompt(text, workspaceUploads.map((file) => file.path));
-      await sendMessage(sessionId, outbound, text);
+      await sendMessage(sessionId, outbound, text, chat.busy ? chat.turnId : undefined);
       if (selectedRef.current === target) {
-        setDraft('');
+        setDraft((current) => current.trim() === text ? '' : current);
         setWorkspaceUploads([]);
       }
     } catch (error) {
@@ -232,11 +238,11 @@ export default function App() {
     }
   }
 
-  async function uploadFiles(files: FileList | null) {
-    const sessionId = selectedSessionId;
+  async function uploadFiles(files: File[], sessionId = selectedSessionId) {
     if (!files?.length) return;
     if (!sessionId) {
-      setLoadError('Create or select a project before uploading files');
+      filesAwaitingProject.current = files;
+      openNewProjectDialog();
       return;
     }
     setUploadingFiles(true);
@@ -263,7 +269,7 @@ export default function App() {
   }
 
   async function stop() {
-    try { await stopAgent(selectedSessionId); }
+    try { await stopAgent(selectedSessionId, chat.turnId); }
     catch (error) { setLoadError(String(error)); }
   }
 
@@ -391,7 +397,8 @@ export default function App() {
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Tab' && slashMatches[0]) {
+                if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                if (showSlashCommands && event.key === 'Tab' && slashMatches[0]) {
                   event.preventDefault();
                   setDraft(slashMatches[0].name);
                   return;
@@ -401,9 +408,8 @@ export default function App() {
                   void submit();
                 }
               }}
-              placeholder="Describe what you want to make"
+              placeholder={chat.busy ? 'Guide this turn…' : 'Describe what you want to make'}
               aria-label="Message ViMax"
-              disabled={chat.busy}
               rows={1}
             />
             {(workspaceUploads.length > 0 || uploadingFiles) && (
@@ -430,25 +436,31 @@ export default function App() {
                 className="composer-file-input"
                 type="file"
                 multiple
-                onChange={(event) => void uploadFiles(event.currentTarget.files)}
+                onChange={(event) => {
+                  const files = Array.from(event.currentTarget.files || []);
+                  event.currentTarget.value = '';
+                  void uploadFiles(files);
+                }}
                 tabIndex={-1}
               />
               <button
                 type="button"
                 className="composer-add"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={!selectedSessionId || uploadingFiles || chat.busy}
+                disabled={uploadingFiles}
                 aria-label="Upload files to workspace"
                 aria-busy={uploadingFiles}
-                title={selectedSessionId ? 'Upload files to workspace' : 'Create or select a project first'}
+                title="Upload files to workspace"
               >
                 <Plus size={20} />
               </button>
+              <ComposerModels busy={chat.busy} />
               <div className="composer-spacer" />
-              {chat.busy ? (
-                <button className="send-button stop" onClick={() => void stop()} aria-label="Stop generation"><CircleStop size={18} /></button>
-              ) : (
-                <button className="send-button" onClick={() => void submit()} disabled={!draft.trim() || uploadingFiles} aria-label="Send message"><ArrowUp size={19} /></button>
+              {chat.busy && (
+                <button className="send-button stop" onClick={() => void stop()} aria-label="Stop generation" title="Stop generation"><Pause size={17} /></button>
+              )}
+              {(!chat.busy || draft.trim()) && (
+                <button className="send-button" onClick={() => void submit()} disabled={!draft.trim() || uploadingFiles || (chat.busy && !chat.turnId)} aria-label={chat.busy ? 'Steer current turn' : 'Send message'} title={chat.busy ? 'Steer current turn' : 'Send message'}><ArrowUp size={19} /></button>
               )}
             </div>
           </div>
@@ -479,6 +491,7 @@ export default function App() {
         }}
         onCancel={() => {
           if (creatingProject) return;
+          filesAwaitingProject.current = [];
           setNewProjectOpen(false);
           setNewProjectError('');
         }}
@@ -506,7 +519,7 @@ function Sidebar({open, mobileOpen, sessions, selectedSessionId, activeView, onT
   return (
     <>
       {mobileOpen && <button className="sidebar-scrim" onClick={onMobileClose} aria-label="Close navigation" />}
-      <aside className={`sidebar ${open ? 'is-open' : 'is-collapsed'} ${mobileOpen ? 'is-mobile-open' : ''}`}>
+      <ResizablePanel side="navigation" className={`sidebar ${open ? 'is-open' : 'is-collapsed'} ${mobileOpen ? 'is-mobile-open' : ''}`}>
         <div className="sidebar-brand">
           <strong>ViMax</strong>
           <button className="icon-button sidebar-collapse desktop-only" onClick={onToggle} aria-label="Collapse navigation">
@@ -546,7 +559,7 @@ function Sidebar({open, mobileOpen, sessions, selectedSessionId, activeView, onT
           <span className="avatar">V</span>
           <div><strong>Local workspace</strong><small>Local · ViMax</small></div>
         </div>
-      </aside>
+      </ResizablePanel>
     </>
   );
 }
@@ -682,6 +695,7 @@ function SettingsView() {
   function update(section: keyof AgentConfig['sections'], field: keyof ConfigSection, value: string) {
     setStatus('');
     setConfig((current) => current ? {
+      ...current,
       sections: {
         ...current.sections,
         [section]: {...current.sections[section], [field]: value},

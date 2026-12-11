@@ -80,6 +80,9 @@ export async function readSessionHistory(repoRoot, sessionId) {
           });
         }
       }
+      for (const [i, text] of (Array.isArray(record.steering_inputs) ? record.steering_inputs : []).entries()) {
+        messages.push({id: `${turnId}-steer-${i}`, role: 'user', text: displayUserInput(text)});
+      }
       if (record.final_assistant_text) {
         messages.push({
           id: `${turnId}-assistant`,

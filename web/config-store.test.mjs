@@ -45,4 +45,12 @@ describe('agent config store', () => {
     const root = await fixture();
     await expect(saveAgentConfig(root, {sections: {llm: {base_url: 'file:///tmp/key'}}})).rejects.toThrow(/http/);
   });
+
+  it('patches model IDs without changing the endpoint, keys or other models', async () => {
+    const root = await fixture();
+    const result = await saveAgentConfig(root, {sections: {image: {model: 'custom-image'}}});
+    expect(result.models.image.current).toBe('custom-image');
+    expect(result.models.llm.choices).toEqual(['existing-model']);
+    expect(result.sections.llm).toMatchObject({base_url: 'https://example.test/v1', has_api_key: true});
+  });
 });

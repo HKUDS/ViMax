@@ -2,6 +2,7 @@ import {createReadStream, existsSync} from 'node:fs';
 import {open, readFile} from 'node:fs/promises';
 import {pipeline} from 'node:stream/promises';
 import {createServer} from 'node:http';
+import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -31,6 +32,9 @@ let activeSessionId = '';
 let opening = null;
 let pending = null;
 let turnVersion = 0;
+let configVersion = 0;
+let savingConfig = false;
+const steerReplies = new Map();
 
 let vite = null;
 
@@ -48,10 +52,13 @@ const server = createServer(async (request, response) => {
     }
     if (url.pathname === '/api/config' && request.method === 'PUT') {
       const body = await readJsonBody(request);
-      if (pending || opening) return sendJson(response, 409, {error: 'Wait for the active project before changing settings'});
-      stopAgent('config');
-      const config = await saveAgentConfig(repoRoot, body);
-      return sendJson(response, 200, config);
+      if (savingConfig || pending || opening) return sendJson(response, 409, {error: 'Wait for the active project before changing settings'});
+      savingConfig = true;
+      try {
+        const config = await saveAgentConfig(repoRoot, body);
+        configVersion++;
+        return sendJson(response, 200, config);
+      } finally { savingConfig = false; }
     }
     if (url.pathname === '/api/sessions' && request.method === 'DELETE') {
       const sessionId = url.searchParams.get('session') || '';
@@ -104,18 +111,28 @@ const server = createServer(async (request, response) => {
       const text = String(body.text || '').trim();
       if (!text) return sendJson(response, 400, {error: 'Message text is required'});
       if (/[\r\n]/.test(text)) return sendJson(response, 400, {error: 'Expected a single prompt line'});
-      if (!body.sessionId || body.sessionId !== activeSessionId || opening || !agentProcess?.stdin.writable || pending) {
+      if (body.steerTurnId) {
+        if (!pending || pending.sessionId !== body.sessionId || pending.turnId !== body.steerTurnId || !agentProcess?.stdin.writable) {
+          return sendJson(response, 409, {error: 'That turn has ended. Send your message as a new turn.'});
+        }
+        const id = randomUUID();
+        const accepted = new Promise((resolve) => steerReplies.set(id, {resolve, message: String(body.displayText || text)}));
+        agentProcess.stdin.write(JSON.stringify({kind: 'steer', id, turnId: pending.turnId, text}) + '\n');
+        if (!await accepted) return sendJson(response, 409, {error: 'The agent can no longer accept guidance for this turn.'});
+        return sendJson(response, 202, {ok: true});
+      }
+      if (!body.sessionId || body.sessionId !== activeSessionId || savingConfig || opening || !agentProcess?.stdin.writable || pending) {
         return sendJson(response, 409, {error: 'The project is busy or not connected'});
       }
       pending = {sessionId: activeSessionId, text: String(body.displayText || text), events: []};
       turnVersion++;
       broadcast({type: 'user_message', message: pending.text});
-      agentProcess.stdin.write(`${text}\n`);
+      agentProcess.stdin.write(JSON.stringify({kind: 'prompt', text, configVersion}) + '\n');
       return sendJson(response, 202, {ok: true});
     }
     if (url.pathname === '/api/agent/stop' && request.method === 'POST') {
       const body = await readJsonBody(request);
-      if (!body.sessionId || body.sessionId !== activeSessionId) return sendJson(response, 409, {error: 'Not the running project'});
+      if (!pending || body.sessionId !== activeSessionId || (body.turnId && body.turnId !== pending.turnId)) return sendJson(response, 409, {error: 'Not the running turn'});
       stopAgent('user');
       return sendJson(response, 200, {ok: true});
     }
@@ -156,6 +173,7 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 async function startAgent({newSession, sessionId, projectName = ''}) {
+  if (savingConfig) throw Object.assign(new Error('Settings are being saved'), {statusCode: 409});
   if (newSession && sessionId) throw new Error('Choose either a new or existing session');
   if (!newSession && !sessionId) throw Object.assign(new Error('A project is required'), {statusCode: 400});
   if (!newSession && agentProcess && activeSessionId === sessionId) return opening?.promise ?? sessionId;
@@ -211,6 +229,7 @@ async function startAgent({newSession, sessionId, projectName = ''}) {
     agentProcess = null;
     opening?.reject(new Error('Agent exited before opening the workspace'));
     opening = pending = null;
+    rejectUnacknowledgedSteers();
     broadcast({
       type: 'bridge_status',
       status: code === 0 || signal === 'SIGTERM' ? 'stopped' : 'error',
@@ -233,7 +252,22 @@ function consumeAgentLine(line) {
       void readSessionState(repoRoot).then((state) => broadcast({type: 'sessions_changed', ...state}));
       return;
     }
-    if (event.type === 'done') pending = null;
+    if (event.type === 'steer_ack') {
+      const reply = steerReplies.get(event.id);
+      if (!reply) return;
+      steerReplies.delete(event.id);
+      if (event.accepted && pending) {
+        const update = {type: 'user_steered', turn_id: pending.turnId, message: reply.message, id: event.id};
+        rememberEvent(pending, update);
+        broadcast(update);
+      }
+      reply.resolve(Boolean(event.accepted && pending));
+      return;
+    }
+    if (event.type === 'done') {
+      pending = null;
+      rejectUnacknowledgedSteers();
+    }
     if (pending) rememberEvent(pending, event);
     broadcast(event);
     if (event.type === 'session') {
@@ -251,6 +285,7 @@ function rememberEvent(turn, event) {
   if (type === 'turn') turn.turnId = turn_id;
   let entry;
   if (type === 'turn') entry = {type, turn_id};
+  if (type === 'user_steered') entry = event;
   if (type === 'token') entry = {type, turn_id, delta: event.delta};
   if (type === 'tool_start') entry = {type, turn_id, tool: {id: event.tool?.id, name: event.tool?.name}};
   if (type === 'tool_result') {
@@ -304,12 +339,18 @@ function broadcast(event) {
   }
 }
 
+function rejectUnacknowledgedSteers() {
+  for (const reply of steerReplies.values()) reply.resolve(false);
+  steerReplies.clear();
+}
+
 function stopAgent(reason) {
   if (!agentProcess) return;
   const child = agentProcess;
   agentProcess = null;
   opening?.reject(new Error(`Agent stopped: ${reason}`));
   opening = pending = null;
+  rejectUnacknowledgedSteers();
   child.kill('SIGTERM');
   const message = reason === 'switch'
     ? 'Switching workspace'

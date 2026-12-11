@@ -40,7 +40,7 @@ class AgentLoop:
         self.session_index.update_compaction(session["session_id"], _compaction_record(result))
         return f"Compacted context {result.estimated_tokens_before} -> {result.estimated_tokens_after} ({result.mode})."
 
-    async def stream_events(self, user_input: str) -> AsyncIterator[dict[str, Any]]:
+    async def stream_events(self, user_input: str, *, steering: list[str] | None = None) -> AsyncIterator[dict[str, Any]]:
         control = TurnControl()
         yield {"type": "turn", "turn_id": control.turn_id, "turn": {"id": control.turn_id}}
         tool_schemas = self.tool_registry.list_function_tools()
@@ -64,8 +64,16 @@ class AgentLoop:
         final_text = ""
         status = "completed"
         tool_round = 0
+        steers: list[str] = []
+
+        def collect_steers():
+            if steering:
+                steers.extend(steering)
+                runtime_messages.extend({"role": "user", "content": text} for text in steering)
+                steering.clear()
 
         while True:
+            collect_steers()
             yield {"type": "status", "turn_id": control.turn_id, "phase": "sampling_assistant", "message": "Sampling assistant"}
             try:
                 assistant = await self.llm.complete(runtime_messages, tools=tool_schemas)
@@ -75,6 +83,9 @@ class AgentLoop:
                 transitions.append(_transition("sampling_assistant", "finalizing_answer", "llm_sampling_failed"))
                 yield {"type": "error", "turn_id": control.turn_id, "message": final_text, "metadata": {"error_type": "llm_sampling_failed"}}
                 break
+            if steering:
+                # This decision predates a new instruction. Do not execute its tools.
+                continue
             assistant_turns.append({"phase": "initial" if tool_round == 0 else f"followup_{tool_round}", "text": assistant.text, "tool_calls": [call.as_dict() for call in assistant.tool_calls]})
             if not assistant.tool_calls:
                 transitions.append(_transition("sampling_assistant", "finalizing_answer", "assistant_finished_without_tools"))
@@ -96,6 +107,12 @@ class AgentLoop:
             round_model_content: list[dict[str, Any]] = []
 
             for call in assistant.tool_calls:
+                if steering:
+                    # Complete the tool-call protocol without starting stale work.
+                    skipped = ToolResult(call.name, False, "Skipped: user updated the instruction.")
+                    runtime_messages.append({"role": "tool", "tool_call_id": call.id, "content": skipped.content})
+                    round_results.append(skipped)
+                    continue
                 yield {"type": "tool_start", "turn_id": control.turn_id, "tool": call.as_dict()}
                 progress_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
 
@@ -135,8 +152,12 @@ class AgentLoop:
             transitions.append(_transition("executing_tools", "post_tool_decision", "tool_round_completed"))
             transitions.append(_transition("post_tool_decision", "sampling_assistant", "runtime_continuation_after_tools"))
 
-        self.history.extend([{"role": "user", "content": user_input}, {"role": "assistant", "content": final_text}])
+        collect_steers()
+        self.history.extend({"role": "user", "content": text} for text in [user_input, *steers])
+        self.history.append({"role": "assistant", "content": final_text})
         turn_record = {"turn_id": control.turn_id, "status": status, "raw_user_input": user_input, "assistant_turns": assistant_turns, "tool_rounds": tool_rounds, "transitions": transitions, "final_assistant_text": final_text, "created_at": datetime.now().isoformat(timespec="seconds")}
+        if steers:
+            turn_record["steering_inputs"] = steers
         final_session = self.session_index.active() or self.session_index.create()
         self.session_index.append_turn_record(final_session["session_id"], turn_record)
         yield {"type": "done", "turn_id": control.turn_id, "assistant": final_text, "tool_results": [result.as_dict() for result in all_tool_results]}

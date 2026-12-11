@@ -1,6 +1,7 @@
 import {useEffect, useMemo, useState} from 'react';
 import {ChevronDown, ChevronUp, FileJson, Film, Files, Image as ImageIcon, Maximize2, Video, X} from 'lucide-react';
 import {getJsonArtifact} from './api';
+import {ResizablePanel} from './ResizablePanel';
 import {
   activeRenderCheckpoint,
   deriveStoryboardReadiness,
@@ -293,7 +294,7 @@ export function StoryboardPanel({open, artifacts, activeRenderStage, onClose, on
   );
   const activeCheckpoint = activeRenderStage ? activeRenderCheckpoint(activeRenderStage) : undefined;
   return (
-    <aside className={`storyboard-panel ${open ? 'is-open' : ''}`}>
+    <ResizablePanel side="storyboard" showGrip={open} className={`storyboard-panel ${open ? 'is-open' : ''}`}>
       <header>
         <div><strong>Storyboard</strong><span>{previews.length > 0 ? `${index + 1} of ${previews.length}` : 'Preview'}</span></div>
         <button className="icon-button" onClick={onClose} aria-label="Close storyboard preview"><X size={18} /></button>
@@ -355,7 +356,7 @@ export function StoryboardPanel({open, artifacts, activeRenderStage, onClose, on
           <ChevronDown size={17} /><span>Next</span>
         </button>
       </footer>
-    </aside>
+    </ResizablePanel>
   );
 }
 

@@ -8,6 +8,7 @@ export function appendLocalUser(state: ChatState, text: string): ChatState {
   return {
     ...state,
     busy: true,
+    turnId: '',
     messages: [...state.messages, {id: `local-user-${Date.now()}`, role: 'user', text}],
   };
 }
@@ -25,11 +26,13 @@ export function applyAgentEvent(state: ChatState, event: AgentEvent): ChatState 
     case 'workspace_snapshot': {
       const base = createChatState(event.messages || []);
       return event.live
-        ? event.live.events.reduce(applyAgentEvent, appendLocalUser(base, event.live.text))
+        ? event.live.events.reduce(applyAgentEvent, {...appendLocalUser(base, event.live.text), turnId: event.live.turnId || ''})
         : base;
     }
     case 'user_message':
       return appendLocalUser(state, event.message || '');
+    case 'user_steered':
+      return {...state, messages: [...state.messages, {id: `steer-${event.id}`, role: 'user', text: event.message || ''}]};
     case 'turn':
       return {...state, busy: true, turnId};
     case 'prompt_trace': {

@@ -100,6 +100,71 @@ def prompt_inputs(args: argparse.Namespace) -> Iterable[str]:
             yield user_input.strip()
 
 
+async def run_prompt(runtime, text, emit, *, steering=None):
+    turn_id = f"turn-{uuid4().hex[:12]}"
+    try:
+        if text == "/compact":
+            emit({"type": "turn", "turn_id": turn_id, "turn": {"id": turn_id}})
+            emit({"type": "status", "turn_id": turn_id, "phase": "compact", "message": "Compacting context"})
+            message = await runtime.compact_history(reason="manual")
+            emit({"type": "token", "turn_id": turn_id, "delta": message})
+            emit({"type": "done", "turn_id": turn_id, "assistant": message, "tool_results": []})
+            emit({"type": "session", "turn_id": turn_id, "session": runtime.session_index.snapshot()})
+            return
+        options = {} if steering is None else {"steering": steering}
+        async for event in runtime.stream_events(text, **options):
+            turn_id = event.get("turn_id", turn_id)
+            emit(event)
+    except Exception as exc:
+        emit({"type": "error", "turn_id": turn_id, "message": f"turn failed: {exc}"})
+        emit({"type": "done", "turn_id": turn_id, "assistant": "", "tool_results": []})
+
+
+async def web_repl(runtime, readline, emit):
+    """Read control frames while the current turn awaits its model or tools."""
+    active = None
+    turn_id = None
+    steering = []
+    steerable = False
+    config_version = 0
+
+    def publish(event):
+        nonlocal turn_id
+        if event["type"] == "turn" and steerable:
+            turn_id = event["turn_id"]
+        elif event["type"] in ("done", "error"):
+            turn_id = None
+        emit(event)
+
+    while line := await readline():
+        frame = json.loads(line)
+        if frame["kind"] == "steer":
+            accepted = bool(turn_id and turn_id == frame["turnId"])
+            if accepted:
+                steering.append(frame["text"])
+            emit({"type": "steer_ack", "id": frame["id"], "accepted": accepted})
+        elif frame["kind"] == "prompt" and (active is None or active.done()):
+            version = frame.get("configVersion", 0)
+            if version != config_version:
+                from agent_runtime.config import load_agent_config
+                load_agent_config.cache_clear()
+                try:
+                    refreshed = load_runtime()
+                except Exception as exc:
+                    emit({"type": "error", "message": f"Cannot apply model settings: {exc}"})
+                    emit({"type": "done", "assistant": ""})
+                    continue
+                refreshed.history = runtime.history
+                await runtime.llm.client.close()
+                runtime = refreshed
+                config_version = version
+            steerable = frame["text"] != "/compact"
+            steering = []
+            active = asyncio.create_task(run_prompt(runtime, frame["text"], publish, steering=steering))
+    if active is not None:
+        await active
+
+
 async def amain(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.session and args.new_session:
@@ -130,25 +195,14 @@ async def amain(argv: list[str] | None = None) -> int:
     interactive = sys.stdin.isatty() and not args.once
     if interactive and not args.jsonl:
         print("ViMax agent ready. Ctrl+C to exit.")
-    for user_input in prompt_inputs(args):
-        if user_input.strip() == "/compact":
-            turn_id = f"turn-{uuid4().hex[:12]}"
-            print_event({"type": "turn", "turn_id": turn_id, "turn": {"id": turn_id}}, jsonl=args.jsonl)
-            print_event({"type": "status", "turn_id": turn_id, "phase": "compact", "message": "Compacting context"}, jsonl=args.jsonl)
-            message = await runtime.compact_history(reason="manual")
-            print_event({"type": "token", "turn_id": turn_id, "delta": message}, jsonl=args.jsonl)
-            print_event({"type": "done", "turn_id": turn_id, "assistant": message, "tool_results": []}, jsonl=args.jsonl)
-            print_event({"type": "session", "turn_id": turn_id, "session": runtime.session_index.snapshot()}, jsonl=args.jsonl)
-            continue
-        try:
-            async for event in runtime.stream_events(user_input):
-                print_event(event, jsonl=args.jsonl)
-        except Exception as exc:
-            # Keep the REPL alive: one failed turn must not kill the process
-            # (and with it the TUI driving us over stdio).
-            turn_id = f"turn-{uuid4().hex[:12]}"
-            print_event({"type": "error", "turn_id": turn_id, "message": f"turn failed: {exc}"}, jsonl=args.jsonl)
-            print_event({"type": "done", "turn_id": turn_id, "assistant": "", "tool_results": []}, jsonl=args.jsonl)
+    def emit(event):
+        print_event(event, jsonl=args.jsonl)
+
+    if args.web_bridge and args.stdin_repl and not args.once:
+        await web_repl(runtime, lambda: asyncio.to_thread(sys.stdin.readline), emit)
+    else:
+        for user_input in prompt_inputs(args):
+            await run_prompt(runtime, user_input, emit)
     return 0
 
 

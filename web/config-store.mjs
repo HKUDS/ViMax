@@ -64,7 +64,35 @@ function publicConfig(payload) {
     result.has_api_key = Boolean(typeof source.api_key === 'string' && source.api_key.trim());
     sections[section] = result;
   }
-  return {sections};
+  return {sections, models: composerModels(sections)};
+}
+
+// Presets are scoped to the existing endpoint; selecting a model never moves a key.
+const MODEL_PRESETS = {
+  'yunwu.ai': {llm: ['gpt-5.5', 'gpt-4o'], image: ['gemini-3.1-flash-image-preview', 'gemini-2.5-flash-image'], video: ['veo3.1-fast']},
+  'openrouter.ai': {llm: ['openai/gpt-4o', 'google/gemini-2.5-flash'], image: ['openai/gpt-image-2'], video: ['google/veo-3.1-lite', 'bytedance/seedance-2.0-fast', 'minimax/hailuo-3-max']},
+  'generativelanguage.googleapis.com': {llm: ['gemini-2.5-flash', 'gemini-2.5-pro'], image: ['gemini-2.5-flash-image'], video: ['gemini-omni-1.2-flash', 'veo-3.1-fast-generate-preview']},
+  'api.openai.com': {llm: ['gpt-5.5', 'gpt-4o']},
+  'api.minimax.io': {llm: ['MiniMax-M3', 'MiniMax-M2.7', 'MiniMax-M2.7-highspeed']},
+};
+const MODEL_DEFAULTS = {
+  llm: ['gpt-5.5', 'https://yunwu.ai'],
+  image: ['gemini-3.1-flash-image-preview', 'https://yunwu.ai'],
+  video: ['veo3.1-fast', 'https://openrouter.ai'],
+};
+
+function composerModels(sections) {
+  const models = {};
+  for (const [kind, [fallbackModel, fallbackUrl]] of Object.entries(MODEL_DEFAULTS)) {
+    const prefix = 'VIMAX_' + kind.toUpperCase();
+    const override = process.env[prefix + '_MODEL'];
+    const current = override || sections[kind].model || fallbackModel;
+    const base = process.env[prefix + '_BASE_URL'] || sections[kind].base_url || fallbackUrl;
+    let host;
+    try { host = new URL(base).hostname; } catch { /* custom endpoint without presets */ }
+    models[kind] = {current, locked: Boolean(override), choices: [...new Set([current, ...(MODEL_PRESETS[host]?.[kind] || [])])]};
+  }
+  return models;
 }
 
 function validatedValue(value, label, maxLength) {

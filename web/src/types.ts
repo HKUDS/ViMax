@@ -20,7 +20,10 @@ export type ConfigSection = {
 
 export type AgentConfig = {
   sections: Record<'llm' | 'image' | 'video' | 'embedding' | 'reranker', ConfigSection>;
+  models: Record<ModelKind, {current: string; choices: string[]; locked: boolean}>;
 };
+
+export type ModelKind = 'llm' | 'image' | 'video';
 
 export type Artifact = {
   path: string;
@@ -52,8 +55,9 @@ export type Message = {
 };
 
 export type AgentEvent = {
+  id?: string;
   messages?: Message[];
-  live?: {text: string; events: AgentEvent[]} | null;
+  live?: {text: string; turnId?: string; events: AgentEvent[]} | null;
   type?: string;
   turn_id?: string;
   delta?: string;

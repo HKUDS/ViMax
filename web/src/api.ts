@@ -12,7 +12,7 @@ export async function getAgentConfig() {
   return request<AgentConfig>('/api/config');
 }
 
-export async function saveAgentConfig(config: AgentConfig) {
+export async function saveAgentConfig(config: {sections: Partial<Record<keyof AgentConfig['sections'], Partial<AgentConfig['sections']['llm']>>>}) {
   return request<AgentConfig>('/api/config', {method: 'PUT', body: JSON.stringify(config)});
 }
 
@@ -54,12 +54,12 @@ export async function startAgent(options: {sessionId?: string; newSession?: bool
   return request<{ok: boolean; sessionId: string}>('/api/agent/start', {method: 'POST', body: JSON.stringify(options)});
 }
 
-export async function sendMessage(sessionId: string, text: string, displayText: string) {
-  return request<{ok: boolean}>('/api/messages', {method: 'POST', body: JSON.stringify({sessionId, text, displayText})});
+export async function sendMessage(sessionId: string, text: string, displayText: string, steerTurnId?: string) {
+  return request<{ok: boolean}>('/api/messages', {method: 'POST', body: JSON.stringify({sessionId, text, displayText, steerTurnId})});
 }
 
-export async function stopAgent(sessionId: string) {
-  return request<{ok: boolean}>('/api/agent/stop', {method: 'POST', body: JSON.stringify({sessionId})});
+export async function stopAgent(sessionId: string, turnId?: string) {
+  return request<{ok: boolean}>('/api/agent/stop', {method: 'POST', body: JSON.stringify({sessionId, turnId})});
 }
 
 export function subscribeToEvents(sessionId: string, onEvent: (event: AgentEvent) => void, onConnection: (connected: boolean) => void) {

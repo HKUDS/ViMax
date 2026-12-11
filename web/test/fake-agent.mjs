@@ -5,7 +5,12 @@ const sessionId = process.argv.includes('--session') ? process.argv[process.argv
 emit({type: 'workspace_opened', sessionId});
 
 input.on('line', async (line) => {
-  const prompt = line.trim();
+  const frame = JSON.parse(line);
+  if (frame.kind === 'steer') {
+    emit({type: 'steer_ack', id: frame.id, accepted: true});
+    return;
+  }
+  const prompt = frame.text;
   if (!prompt) return;
   const turnId = `turn-${Date.now()}`;
   emit({type: 'turn', turn_id: turnId});

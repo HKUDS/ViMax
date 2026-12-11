@@ -41,6 +41,26 @@ class CapturingLLM:
 
 
 class AgentLoopTests(unittest.IsolatedAsyncioTestCase):
+    async def test_steer_during_sampling_replaces_stale_decision_in_same_turn(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            index = SessionIndex(tmp)
+            registry = ToolRegistry([])
+            steering = []
+            class Model(CapturingLLM):
+                async def complete(self, messages, tools):
+                    if not self.calls:
+                        steering.extend(["Use close-ups", "No dialogue"])
+                    return await super().complete(messages, tools)
+            llm = Model([AssistantMessage(tool_calls=[ToolCall(name="old_plan")]), AssistantMessage(text="revised")])
+            loop = AgentLoop(index, PromptBuilder(f"{tmp}/prompts", index, registry), registry, ToolExecutor(registry, index), llm)
+            events = [event async for event in loop.stream_events("Storyboard", steering=steering)]
+            self.assertEqual([m["content"] for m in llm.calls[-1] if m["role"] == "user"],
+                             ["Storyboard", "Use close-ups", "No dialogue"])
+            self.assertNotIn("tool_start", [event["type"] for event in events])
+            self.assertEqual(len({event["turn_id"] for event in events}), 1)
+            record = json.loads((index.logs_dir / "loop_history.jsonl").read_text().strip())
+            self.assertEqual(record["steering_inputs"], ["Use close-ups", "No dialogue"])
+
     async def test_parallel_gemini_calls_replay_only_the_signed_call_metadata(self):
         with tempfile.TemporaryDirectory() as tmp:
             index = SessionIndex(tmp)

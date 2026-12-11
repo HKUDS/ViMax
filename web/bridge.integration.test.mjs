@@ -75,9 +75,15 @@ it('keeps a live turn across reconnect, project inspection and interrupted media
   const live = (await snapshot('alpha')).live;
   expect(live.text).toBe('plan a film');
   expect(live.events.at(-1).progress.stage).toBe('storyboard');
+  const guidance = {...a, steerTurnId: live.turnId, text: 'Use a wide shot'};
+  expect((await post('/api/messages', {...guidance, sessionId: 'beta'})).status).toBe(409);
+  expect((await post('/api/messages', {...guidance, steerTurnId: 'old-turn'})).status).toBe(409);
+  expect((await post('/api/messages', guidance)).status).toBe(202);
+  expect((await snapshot('alpha')).live.events.at(-1)).toMatchObject({type: 'user_steered', message: guidance.text});
   expect((await (await fetch(base + '/api/artifacts?session=alpha')).json()).artifacts.map(x => x.name)).toContain('storyboard.json');
   await writeFile(path.join(root, 'finish-turn'), 'ok');
   await expect.poll(async () => (await snapshot('alpha')).live).toBeNull();
-  expect((await snapshot('alpha')).messages.map(m => m.text)).toEqual(['plan a film', 'planned']);
+  expect((await snapshot('alpha')).messages.map(m => m.text)).toEqual(['plan a film', guidance.text, 'planned']);
+  expect((await post('/api/messages', guidance)).status).toBe(409);
   expect((await post('/api/agent/start', {sessionId: 'beta'})).status).toBe(200);
 });
