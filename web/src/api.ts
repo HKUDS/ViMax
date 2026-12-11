@@ -51,19 +51,19 @@ export async function getJsonArtifact(artifact: Artifact): Promise<JsonValue> {
 }
 
 export async function startAgent(options: {sessionId?: string; newSession?: boolean; projectName?: string}) {
-  return request<{ok: boolean}>('/api/agent/start', {method: 'POST', body: JSON.stringify(options)});
+  return request<{ok: boolean; sessionId: string}>('/api/agent/start', {method: 'POST', body: JSON.stringify(options)});
 }
 
-export async function sendMessage(text: string) {
-  return request<{ok: boolean}>('/api/messages', {method: 'POST', body: JSON.stringify({text})});
+export async function sendMessage(sessionId: string, text: string, displayText: string) {
+  return request<{ok: boolean}>('/api/messages', {method: 'POST', body: JSON.stringify({sessionId, text, displayText})});
 }
 
-export async function stopAgent() {
-  return request<{ok: boolean}>('/api/agent/stop', {method: 'POST', body: '{}'});
+export async function stopAgent(sessionId: string) {
+  return request<{ok: boolean}>('/api/agent/stop', {method: 'POST', body: JSON.stringify({sessionId})});
 }
 
-export function subscribeToEvents(onEvent: (event: AgentEvent) => void, onConnection: (connected: boolean) => void) {
-  const source = new EventSource('/api/events');
+export function subscribeToEvents(sessionId: string, onEvent: (event: AgentEvent) => void, onConnection: (connected: boolean) => void) {
+  const source = new EventSource(`/api/events?session=${encodeURIComponent(sessionId)}`);
   source.onopen = () => onConnection(true);
   source.onerror = () => onConnection(false);
   source.onmessage = (message) => {

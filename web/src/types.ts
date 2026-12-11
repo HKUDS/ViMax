@@ -52,6 +52,8 @@ export type Message = {
 };
 
 export type AgentEvent = {
+  messages?: Message[];
+  live?: {text: string; events: AgentEvent[]} | null;
   type?: string;
   turn_id?: string;
   delta?: string;
@@ -62,6 +64,7 @@ export type AgentEvent = {
   line?: string;
   assistant?: string;
   activeSessionId?: string;
+  deletedSessionId?: string;
   sessions?: SessionSummary[];
   tool?: {id?: string; name?: string; requested_name?: string};
   progress?: {stage?: string; message?: string; metadata?: Record<string, unknown>};

@@ -24,6 +24,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--jsonl", action="store_true", help="Print one JSON event per line.")
     parser.add_argument("--once", default="", help="Run a single prompt and exit. If omitted and stdin is not a TTY, stdin is consumed as one prompt.")
     parser.add_argument("--stdin-repl", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--web-bridge", action="store_true", help=argparse.SUPPRESS)
     return parser.parse_args(argv)
 
 
@@ -123,6 +124,8 @@ async def amain(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             print(f"error: invalid session id: {exc}", file=sys.stderr)
             return 2
+    if args.web_bridge and (args.session or args.new_session):
+        print_event({"type": "workspace_opened", "sessionId": session_index.active()["session_id"]}, jsonl=True)
     runtime = load_runtime()
     interactive = sys.stdin.isatty() and not args.once
     if interactive and not args.jsonl:

@@ -30,12 +30,12 @@ import {
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import {deleteSession, getAgentConfig, getArtifacts, getHistory, getSessions, saveAgentConfig, sendMessage, startAgent, stopAgent, subscribeToEvents, uploadWorkspaceFile} from './api';
+import {deleteSession, getAgentConfig, getArtifacts, getSessions, saveAgentConfig, sendMessage, startAgent, stopAgent, subscribeToEvents, uploadWorkspaceFile} from './api';
 import {ArtifactsView, StoryboardPanel} from './ArtifactViews';
-import {applyAgentEvent, appendLocalUser, composeAgentPrompt, createChatState, humanize} from './events';
+import {applyAgentEvent, composeAgentPrompt, createChatState, humanize} from './events';
 import {matchingSlashCommands, shouldShowSlashCommands, type SlashCommandMatch} from './slashCommands';
 import {applyTheme, resolveTheme, THEME_STORAGE_KEY, type Theme} from './theme';
-import type {AgentConfig, AgentEvent, Artifact, ChatState, ConfigSection, Message, SessionSummary, WorkspaceUpload} from './types';
+import type {AgentConfig, Artifact, ChatState, ConfigSection, Message, SessionSummary, WorkspaceUpload} from './types';
 
 const CONTEXT_TARGET = 160_000;
 
@@ -47,7 +47,9 @@ export default function App() {
   const [chat, setChat] = useState<ChatState>(() => createChatState());
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('workspace');
-  const [agentReady, setAgentReady] = useState(false);
+  const selectedRef = useRef('');
+  const submitting = useRef(false);
+  const artifactRequest = useRef(0);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [storyboardPanelOpen, setStoryboardPanelOpen] = useState(false);
@@ -93,69 +95,63 @@ export default function App() {
   }, []);
 
   const refreshArtifacts = useCallback(async (sessionId: string) => {
-    if (!sessionId) {
-      setArtifacts([]);
-      return;
+    if (!sessionId || selectedRef.current !== sessionId) return;
+    const request = ++artifactRequest.current;
+    try {
+      const payload = await getArtifacts(sessionId);
+      if (request === artifactRequest.current && selectedRef.current === sessionId) setArtifacts(payload.artifacts);
+    } catch (error) {
+      if (request === artifactRequest.current && selectedRef.current === sessionId) setLoadError(String(error));
     }
-    const payload = await getArtifacts(sessionId);
-    setArtifacts(payload.artifacts);
   }, []);
 
-  useEffect(() => subscribeToEvents((event) => {
-    if (event.type === 'sessions_changed') {
-      setSessions(event.sessions || []);
-      if (event.activeSessionId) setSelectedSessionId(event.activeSessionId);
-      return;
-    }
-    if (event.type === 'bridge_status') {
-      if (event.status === 'ready' || event.status === 'starting') setAgentReady(true);
-      if (event.status === 'stopped' || event.status === 'error') setAgentReady(false);
-    }
-    if (event.type === 'session') {
-      const sessionId = event.session?.active_session_id || event.session?.session?.session_id || '';
-      if (sessionId) {
-        setSelectedSessionId(sessionId);
-        void refreshSessions();
-        void refreshArtifacts(sessionId);
-      }
-    }
-    setChat((current) => applyAgentEvent(current, event));
-  }, () => undefined), [refreshArtifacts, refreshSessions]);
+  const selectProject = useCallback((id: string) => {
+    if (selectedRef.current === id) return;
+    selectedRef.current = id;
+    ++artifactRequest.current;
+    try { window.sessionStorage.setItem('vimax.project', id); } catch { /* storage unavailable */ }
+    setSelectedSessionId(id);
+    setArtifacts([]);
+    setChat(createChatState());
+    setLoadError('');
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
-      try {
-        const state = await refreshSessions();
-        if (cancelled || !state.activeSessionId) return;
-        setSelectedSessionId(state.activeSessionId);
-        const [history] = await Promise.all([
-          getHistory(state.activeSessionId),
-          refreshArtifacts(state.activeSessionId),
-          startAgent({sessionId: state.activeSessionId}),
-        ]);
-        if (!cancelled) {
-          setChat(createChatState(history.messages));
-          setAgentReady(true);
-        }
-      } catch (error) {
-        if (!cancelled) setLoadError(error instanceof Error ? error.message : String(error));
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [refreshArtifacts, refreshSessions]);
+    void refreshSessions().then((state) => {
+      if (cancelled || selectedRef.current) return;
+      let saved = '';
+      try { saved = window.sessionStorage.getItem('vimax.project') || ''; } catch { /* storage unavailable */ }
+      selectProject(state.sessions.some((s) => s.sessionId === saved) ? saved : state.activeSessionId);
+    }).catch((error) => { if (!cancelled) setLoadError(String(error)); });
+    return () => { cancelled = true; };
+  }, [refreshSessions, selectProject]);
 
   useEffect(() => {
-    if (!runningRender || !selectedSessionId) return;
+    if (!selectedSessionId) return;
+    return subscribeToEvents(selectedSessionId, (event) => {
+      if (selectedRef.current !== selectedSessionId) return;
+      if (event.type === 'sessions_changed') {
+        setSessions(event.sessions || []);
+        if (event.deletedSessionId === selectedSessionId) selectProject(event.activeSessionId || '');
+        return;
+      }
+      if (event.type === 'session' && event.session?.active_session_id && event.session.active_session_id !== selectedSessionId) {
+        selectProject(event.session.active_session_id);
+        return;
+      }
+      if (event.type === 'session' || event.type === 'done') void refreshArtifacts(selectedSessionId);
+      setChat((state) => applyAgentEvent(state, event));
+    }, () => undefined);
+  }, [refreshArtifacts, selectProject, selectedSessionId]);
+
+  useEffect(() => {
+    if (!selectedSessionId) return;
     void refreshArtifacts(selectedSessionId);
-    const interval = window.setInterval(() => void refreshArtifacts(selectedSessionId), 2_000);
-    return () => {
-      window.clearInterval(interval);
-      void refreshArtifacts(selectedSessionId);
-    };
-  }, [refreshArtifacts, runningRender, selectedSessionId]);
+    if (!chat.busy) return;
+    const timer = window.setInterval(() => void refreshArtifacts(selectedSessionId), 2_000);
+    return () => window.clearInterval(timer);
+  }, [refreshArtifacts, chat.busy, selectedSessionId, workspaceView]);
 
   useEffect(() => {
     const element = scrollRef.current;
@@ -175,26 +171,9 @@ export default function App() {
     if (fileInputRef.current) fileInputRef.current.value = '';
   }, [selectedSessionId]);
 
-  async function openSession(sessionId: string) {
-    if (!sessionId || sessionId === selectedSessionId) {
-      setMobileSidebarOpen(false);
-      return;
-    }
-    setLoadError('');
-    setSelectedSessionId(sessionId);
+  function openSession(sessionId: string) {
+    selectProject(sessionId);
     setMobileSidebarOpen(false);
-    setChat(createChatState());
-    try {
-      const [history] = await Promise.all([
-        getHistory(sessionId),
-        refreshArtifacts(sessionId),
-        startAgent({sessionId}),
-      ]);
-      setChat(createChatState(history.messages));
-      setAgentReady(true);
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : String(error));
-    }
   }
 
   function openNewProjectDialog() {
@@ -211,13 +190,9 @@ export default function App() {
     setLoadError('');
     setMobileSidebarOpen(false);
     try {
-      await startAgent({newSession: true, projectName});
-      setAgentReady(true);
-      await new Promise((resolve) => window.setTimeout(resolve, 450));
-      const state = await refreshSessions();
-      setSelectedSessionId(state.activeSessionId);
-      setChat(createChatState());
-      setArtifacts([]);
+      const {sessionId} = await startAgent({newSession: true, projectName});
+      selectProject(sessionId);
+      await refreshSessions();
       setWorkspaceView('workspace');
       setNewProjectOpen(false);
       setNewProjectName('');
@@ -231,21 +206,29 @@ export default function App() {
 
   async function submit() {
     const text = draft.trim();
-    if (!text || chat.busy || uploadingFiles) return;
+    if (!text || chat.busy || uploadingFiles || submitting.current) return;
+    submitting.current = true;
+    const before = selectedRef.current;
+    let target = before;
     setLoadError('');
-    setDraft('');
-    setChat((current) => appendLocalUser(current, text));
     try {
-      if (!agentReady) {
-        await startAgent(selectedSessionId ? {sessionId: selectedSessionId} : {newSession: true});
-        setAgentReady(true);
+      const {sessionId} = await startAgent(before ? {sessionId: before} : {newSession: true});
+      if (selectedRef.current !== before) return;
+      target = sessionId;
+      if (!before) {
+        selectProject(sessionId);
+        await refreshSessions();
       }
       const outbound = composeAgentPrompt(text, workspaceUploads.map((file) => file.path));
-      await sendMessage(outbound);
-      setWorkspaceUploads([]);
+      await sendMessage(sessionId, outbound, text);
+      if (selectedRef.current === target) {
+        setDraft('');
+        setWorkspaceUploads([]);
+      }
     } catch (error) {
-      const event: AgentEvent = {type: 'error', message: error instanceof Error ? error.message : String(error)};
-      setChat((current) => applyAgentEvent(current, event));
+      if (selectedRef.current === target) setLoadError(error instanceof Error ? error.message : String(error));
+    } finally {
+      submitting.current = false;
     }
   }
 
@@ -263,6 +246,7 @@ export default function App() {
       for (const file of Array.from(files)) {
         const result = await uploadWorkspaceFile(sessionId, file);
         uploadedAny = true;
+        if (selectedRef.current !== sessionId) break;
         setWorkspaceUploads((current) => [
           ...current.filter((item) => item.path !== result.file.path),
           result.file,
@@ -279,9 +263,8 @@ export default function App() {
   }
 
   async function stop() {
-    await stopAgent();
-    setAgentReady(false);
-    setChat((current) => ({...current, busy: false}));
+    try { await stopAgent(selectedSessionId); }
+    catch (error) { setLoadError(String(error)); }
   }
 
   async function confirmDelete() {
@@ -295,11 +278,7 @@ export default function App() {
       setSessions(state.sessions);
       setPendingDelete(undefined);
       if (deletingSelected) {
-        setSelectedSessionId('');
-        setChat(createChatState());
-        setArtifacts([]);
-        setAgentReady(false);
-        if (state.activeSessionId) await openSession(state.activeSessionId);
+        selectProject(state.activeSessionId || '');
       }
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : String(error));

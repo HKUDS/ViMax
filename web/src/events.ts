@@ -22,6 +22,14 @@ export function composeAgentPrompt(text: string, workspaceUploads: string[] = []
 export function applyAgentEvent(state: ChatState, event: AgentEvent): ChatState {
   const turnId = event.turn_id || state.turnId || `turn-${Date.now()}`;
   switch (event.type) {
+    case 'workspace_snapshot': {
+      const base = createChatState(event.messages || []);
+      return event.live
+        ? event.live.events.reduce(applyAgentEvent, appendLocalUser(base, event.live.text))
+        : base;
+    }
+    case 'user_message':
+      return appendLocalUser(state, event.message || '');
     case 'turn':
       return {...state, busy: true, turnId};
     case 'prompt_trace': {

@@ -1,0 +1,83 @@
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {afterAll, beforeAll, expect, it} from 'vitest';
+
+let root, server, base;
+const here = path.dirname(fileURLToPath(import.meta.url));
+const post = (route, body) => fetch(base + route, {method: 'POST', body: JSON.stringify(body)});
+async function snapshot(id) {
+  const response = await fetch(base + '/api/events?session=' + id);
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  try {
+    while (!text.includes('\n\n')) {
+      const {value, done} = await reader.read();
+      if (done) throw new Error('Stream closed before snapshot');
+      text += decoder.decode(value, {stream: true});
+    }
+    return JSON.parse(text.split('\n')[0].slice(6));
+  } finally { await reader.cancel(); }
+}
+
+beforeAll(async () => {
+  root = await mkdtemp(path.join(os.tmpdir(), 'vimax-bridge-'));
+  await mkdir(path.join(root, '.vimax/logs'), {recursive: true});
+  for (const id of ['alpha', 'beta']) await mkdir(path.join(root, '.working_dir', id), {recursive: true});
+  await writeFile(path.join(root, '.working_dir/beta/clip.mp4'), Buffer.alloc(1024 * 1024, 7));
+  server = spawn(process.execPath, [path.join(here, 'server.mjs')], {env: {
+    ...process.env, VIMAX_WORKSPACE_ROOT: root, VIMAX_WEB_PORT: '0', VIMAX_WEB_HOST: '127.0.0.1',
+    VIMAX_AGENT_COMMAND: process.execPath, VIMAX_AGENT_ARGS: '', VIMAX_AGENT_ENTRY: path.join(here, 'test/controlled-agent.mjs'),
+  }, stdio: ['ignore', 'pipe', 'inherit']});
+  const [line] = await once(server.stdout, 'data');
+  base = String(line).trim().split(' ').at(-1);
+});
+afterAll(async () => {
+  if (server && server.exitCode === null) {
+    const exited = once(server, 'exit');
+    server.kill();
+    await exited;
+  }
+  if (root) await rm(root, {recursive: true, force: true});
+});
+
+it('keeps a live turn across reconnect, project inspection and interrupted media requests', async () => {
+  const a = {sessionId: 'alpha'};
+  expect((await post('/api/agent/start', a)).status).toBe(200);
+  expect((await post('/api/messages', {...a, text: 'plan a film'})).status).toBe(202);
+  await expect.poll(async () => (await snapshot('alpha')).live?.events.at(-1)?.type).toBe('tool_progress');
+  const other = await snapshot('beta');
+  expect(other.live).toBeNull();
+  expect(other.messages).toEqual([]);
+  expect((await post('/api/agent/stop', {sessionId: 'beta'})).status).toBe(409);
+  expect((await post('/api/agent/start', {sessionId: 'beta'})).status).toBe(409);
+  expect((await post('/api/messages', {sessionId: 'beta', text: 'wrong project'})).status).toBe(409);
+  expect((await post('/api/agent/start', a)).status).toBe(200);
+  expect((await post('/api/messages', {...a, text: 'duplicate'})).status).toBe(409);
+
+  const url = base + '/api/artifact?session=beta&path=clip.mp4';
+  const full = await fetch(url);
+  expect(full.status).toBe(200);
+  await full.body.cancel();
+  for (const [range, expected] of [['bytes=10-19', '10-19'], ['bytes=-8', '1048568-1048575'], ['bytes=1048570-', '1048570-1048575']]) {
+    const partial = await fetch(url, {headers: {Range: range}});
+    expect(partial.status).toBe(206);
+    expect(partial.headers.get('content-range')).toBe('bytes ' + expected + '/1048576');
+    expect((await partial.arrayBuffer()).byteLength).toBe(Number(partial.headers.get('content-length')));
+  }
+  expect((await fetch(url, {headers: {Range: 'bytes=2000000-'}})).status).toBe(416);
+  expect((await fetch(url.replace('clip.mp4', 'missing.mp4'))).status).toBe(404);
+
+  const live = (await snapshot('alpha')).live;
+  expect(live.text).toBe('plan a film');
+  expect(live.events.at(-1).progress.stage).toBe('storyboard');
+  expect((await (await fetch(base + '/api/artifacts?session=alpha')).json()).artifacts.map(x => x.name)).toContain('storyboard.json');
+  await writeFile(path.join(root, 'finish-turn'), 'ok');
+  await expect.poll(async () => (await snapshot('alpha')).live).toBeNull();
+  expect((await snapshot('alpha')).messages.map(m => m.text)).toEqual(['plan a film', 'planned']);
+  expect((await post('/api/agent/start', {sessionId: 'beta'})).status).toBe(200);
+});

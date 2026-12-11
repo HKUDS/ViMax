@@ -1,6 +1,8 @@
 import readline from 'node:readline';
 
 const input = readline.createInterface({input: process.stdin});
+const sessionId = process.argv.includes('--session') ? process.argv[process.argv.indexOf('--session') + 1] : 'demo-session';
+emit({type: 'workspace_opened', sessionId});
 
 input.on('line', async (line) => {
   const prompt = line.trim();
@@ -23,7 +25,7 @@ input.on('line', async (line) => {
     type: 'session',
     turn_id: turnId,
     session: {
-      active_session_id: 'demo-session',
+      active_session_id: sessionId,
       session: {session_id: 'demo-session', working_dir: '.working_dir/demo-session', stage: 'narrative_planned'},
     },
   });

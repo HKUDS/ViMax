@@ -2,6 +2,18 @@ import {describe, expect, it} from 'vitest';
 import {applyAgentEvent, appendLocalUser, composeAgentPrompt, createChatState, humanize} from './events';
 
 describe('agent event mapping', () => {
+  it('replaces stale UI with history and one live turn on every reconnect', () => {
+    const snapshot = {type: 'workspace_snapshot', messages: [], live: {
+      text: 'plan a scene',
+      events: [{type: 'turn', turn_id: 't1'}, {type: 'tool_start', tool: {id: 'a', name: 'planning'}},
+        {type: 'tool_progress', tool: {name: 'planning'}, progress: {stage: 'shots', message: 'Reading shots'}}],
+    }};
+    const first = applyAgentEvent(createChatState(), snapshot);
+    const again = applyAgentEvent(first, snapshot);
+    expect(again.busy).toBe(true);
+    expect(again.messages.map(m => m.text)).toEqual(['plan a scene', 'Reading shots']);
+    expect(applyAgentEvent(again, {type: 'workspace_snapshot', live: null, messages: []})).toEqual(createChatState());
+  });
   it('streams assistant text into one message', () => {
     let state = appendLocalUser(createChatState(), 'Make a short film');
     state = applyAgentEvent(state, {type: 'turn', turn_id: 'turn-1'});
