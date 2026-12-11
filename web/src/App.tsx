@@ -544,10 +544,6 @@ function Sidebar({open, mobileOpen, sessions, selectedSessionId, activeView, onT
             {sessions.length === 0 && <span className="empty-list">No projects yet</span>}
           </div>
         </div>
-        <div className="sidebar-footer">
-          <span className="avatar">V</span>
-          <div><strong>Local workspace</strong><small>Local · ViMax</small></div>
-        </div>
       </ResizablePanel>
     </>
   );

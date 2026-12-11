@@ -276,43 +276,6 @@ a:focus-visible {
   font-size: 12px;
 }
 
-.sidebar-footer {
-  display: flex;
-  min-height: 62px;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 16px;
-  border-top: 1px solid var(--line);
-}
-
-.avatar {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  color: white;
-  font-size: 12px;
-  font-weight: 720;
-  background: #303740;
-  border-radius: 50%;
-}
-
-.sidebar-footer div {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-}
-
-.sidebar-footer strong {
-  font-size: 12px;
-  font-weight: 620;
-}
-
-.sidebar-footer small {
-  color: var(--muted);
-  font-size: 10px;
-}
-
 .workspace-main {
   position: relative;
   display: flex;
@@ -2468,11 +2431,6 @@ html[data-theme='dark'] .session-delete {
 html[data-theme='dark'] .session-delete:hover {
   color: var(--red);
   background: #3a2426;
-}
-
-html[data-theme='dark'] .avatar {
-  color: #101216;
-  background: #e6e9ed;
 }
 
 html[data-theme='dark'] .workspace-header {
