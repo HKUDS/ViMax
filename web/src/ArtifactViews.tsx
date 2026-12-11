@@ -75,15 +75,16 @@ function ShotList({board, files, onPreview}: {board: Artifact; files: Artifact[]
     const rest = items.filter((a) => a !== still && a.kind !== 'video');
     return <li key={shot.id}>
       <h3>Shot {String(shot.shotIndex + 1).padStart(2, '0')}</h3>
-      {(still || clips.length > 0) && <div className="shot-previews">
-        {still && <button className="shot-still" onClick={() => onPreview(still)} aria-label={'Preview ' + visualArtifactLabel(still)}>
+      <div className="shot-previews">
+        {still ? <button className="shot-still" onClick={() => onPreview(still)} aria-label={'Preview ' + visualArtifactLabel(still)}>
           <img src={mediaUrl(still)} loading="lazy" alt={'Keyframe for shot ' + (shot.shotIndex + 1)}/>
-        </button>}
-        {clips.map((clip) => <button key={clip.url} className="shot-still shot-clip" onClick={() => onPreview(clip)}
+        </button> : <span className="shot-placeholder"><ImageIcon size={16} aria-hidden="true"/>No keyframe yet</span>}
+        {clips.length === 0 ? <span className="shot-placeholder"><Film size={16} aria-hidden="true"/>No video yet</span> :
+          clips.map((clip) => <button key={clip.url} className="shot-still shot-clip" onClick={() => onPreview(clip)}
           aria-label={'Play ' + visualArtifactLabel(clip)} title={'Play ' + visualArtifactLabel(clip)}>
           <video src={mediaUrl(clip)} muted playsInline preload="metadata" aria-hidden="true"/><Play size={16}/>
         </button>)}
-      </div>}
+      </div>
       <p>{shot.description}</p>
       {rest.length > 0 && <details className="shot-assets"><summary><ChevronRight size={14}/>Shot files <small>{rest.length}</small></summary>
         {rest.map((file) => <FileItem key={file.url} file={file} onPreview={onPreview}/>)}
