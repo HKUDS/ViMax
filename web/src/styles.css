@@ -3068,11 +3068,15 @@ html[data-theme='dark'] .storyboard-panel > footer button:hover:not(:disabled) {
   border: 0; border-radius: 5px; color: var(--muted); background: transparent; font: inherit; font-size: 12px; cursor: pointer;
 }
 .library-toggle { height: 32px; padding-inline: 8px; }
-.composer-ratio { display: inline-flex; position: relative; align-items: center; height: 30px; color: var(--muted); border-radius: 5px; }
-.composer-ratio svg { position: absolute; left: 5px; pointer-events: none; }
-.composer-ratio select { padding: 4px 2px 4px 25px; font: inherit; font-size: 12px; background: transparent; color: inherit; border: 0; cursor: pointer; }
-.composer-ratio select option { color: var(--ink); background: var(--surface); }
-.composer-ratio:not(:has(:disabled)):is(:hover, :focus-within) { color: white; background: #474b52; }
+.composer-pickers { display: flex; align-items: center; gap: 4px; }
+.ratio-options { left: min(132px, 20%); width: min(210px, 74%); gap: 3px; padding: 8px; }
+.ratio-options strong, .ratio-options p { padding: 4px 6px; margin: 0; }
+.ratio-options p { color: var(--muted); line-height: 1.45; }
+.ratio-options button { display: flex; align-items: center; gap: 7px; padding: 6px; border: 0; border-radius: 4px; color: var(--ink); background: transparent; font: inherit; cursor: pointer; }
+.ratio-options button[aria-pressed] { justify-content: space-between; }
+.ratio-options button[aria-pressed='true'] { background: var(--surface-soft); }
+.ratio-options button:disabled { color: var(--muted); cursor: default; }
+.ratio-options button:not(:disabled):is(:hover, :focus-visible), .ratio-trigger:is(:hover, :focus-visible) { color: white; background: #474b52; }
 .library-toggle:hover, .library-toggle[aria-expanded='true'] { background: var(--surface-soft); color: var(--ink); }
 .project-library > header { min-height: 54px; padding: 10px 14px 4px; border-bottom: 0; }
 .project-library > header strong { font-size: 15px; }

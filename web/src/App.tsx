@@ -445,7 +445,7 @@ export default function App() {
                 <Plus size={20} />
               </button>
               <ComposerModels busy={chat.busy} ratio={draftRatio ?? storedRatio} ratioLocked={ratioLocked}
-                onRatio={setDraftRatio} />
+                onRatio={setDraftRatio} onNewProject={openNewProjectDialog} />
               <div className="composer-spacer" />
               {chat.busy && (
                 <button className="send-button stop" onClick={() => void stop()} aria-label="Stop generation" title="Stop generation"><Pause size={17} /></button>

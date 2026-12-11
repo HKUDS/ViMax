@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {Brain, ChevronDown, Film, Image, Proportions, SlidersHorizontal} from 'lucide-react';
+import {Brain, Check, ChevronDown, Film, FolderPlus, Image, Proportions, SlidersHorizontal} from 'lucide-react';
 import {getAgentConfig, saveAgentConfig} from './api';
 import type {AgentConfig, ModelKind} from './types';
 
@@ -9,51 +9,75 @@ const fields = [
   {key: 'video', label: 'Video Model', Icon: Film},
 ] as const;
 
-export function ComposerModels({busy, ratio, ratioLocked, onRatio}: {
-  busy: boolean; ratio: string; ratioLocked: boolean; onRatio: (value: string) => void;
+export function ComposerModels({busy, ratio, ratioLocked, onRatio, onNewProject}: {
+  busy: boolean; ratio: string; ratioLocked: boolean; onRatio: (value: string) => void; onNewProject: () => void;
 }) {
-  const [ratios, setRatios] = useState<string[]>([]);
-  useEffect(() => {
-    let live = true;
-    getAgentConfig().then((c) => { if (live) setRatios(c.aspectRatios ?? []); }).catch(() => {});
-    return () => { live = false; };
-  }, []);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<'models' | 'ratio' | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const close = () => { setOpen(false); trigger.current?.focus(); };
-  useEffect(() => { if (busy) setOpen(false); }, [busy]);
+  const ratioTrigger = useRef<HTMLButtonElement>(null);
+  const close = () => { setOpen(null); (open === 'ratio' ? ratioTrigger : trigger).current?.focus(); };
+  useEffect(() => { if (busy) setOpen((current) => current === 'models' ? null : current); }, [busy]);
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
+      if (!root.current?.contains(event.target as Node)) setOpen(null);
     };
     document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
   }, [open]);
-  return <><div ref={root} onKeyDown={(event) => {
+  return <div className="composer-pickers" ref={root} onKeyDown={(event) => {
     if (open && event.key === 'Escape') { event.preventDefault(); close(); }
   }}>
-    <button type="button" ref={trigger} className="composer-model-trigger" aria-expanded={open}
-      aria-controls={open ? 'composer-model-options' : undefined} disabled={busy}
+    <button type="button" ref={trigger} className="composer-model-trigger" aria-expanded={open === 'models'}
+      aria-controls={open === 'models' ? 'composer-model-options' : undefined} disabled={busy}
       title={busy ? 'Models can be changed between turns' : 'Choose workspace models'}
-      onClick={() => setOpen(!open)}>
+      onClick={() => setOpen(open === 'models' ? null : 'models')}>
       <SlidersHorizontal size={15} /><span>Models</span><ChevronDown size={12} />
     </button>
-    {open && !busy && <ModelOptions onSaved={(c) => {
-      setRatios(c.aspectRatios);
+    {open === 'models' && !busy && <ModelOptions onSaved={(c) => {
       if (!ratioLocked && !c.aspectRatios.includes(ratio)) onRatio(c.aspectRatios[0]);
       close();
     }} />}
-  </div>
-    <label className="composer-ratio" title={ratioLocked ? 'Aspect ratio is fixed once a project has rendered media' : 'Keyframe and video aspect ratio'}>
-      <Proportions size={15} aria-hidden="true"/>
-      <select aria-label="Generation aspect ratio" value={ratio} disabled={busy || ratioLocked || !ratios.length}
-        onChange={(e) => onRatio(e.target.value)}>
-        {!ratios.includes(ratio) && <option disabled value={ratio}>{ratio}</option>}
-        {ratios.map((r) => <option key={r}>{r}</option>)}
-      </select>
-    </label></>;
+    <button type="button" ref={ratioTrigger} className="composer-model-trigger ratio-trigger" aria-expanded={open === 'ratio'}
+      aria-controls={open === 'ratio' ? 'composer-ratio-options' : undefined} aria-label={'Generation aspect ratio: ' + ratio}
+      title="Generation aspect ratio" onClick={() => setOpen(open === 'ratio' ? null : 'ratio')}>
+      <Proportions size={15}/>{ratio}<ChevronDown size={12}/>
+    </button>
+    {open === 'ratio' && <RatioOptions ratio={ratio} busy={busy} locked={ratioLocked}
+      onChoose={(value) => { onRatio(value); close(); }} onNew={() => { setOpen(null); onNewProject(); }}/>}
+  </div>;
+}
+
+function RatioOptions({ratio, busy, locked, onChoose, onNew}: {
+  ratio: string; busy: boolean; locked: boolean; onChoose: (value: string) => void; onNew: () => void;
+}) {
+  const [choices, setChoices] = useState<string[]>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    getAgentConfig().then(({aspectRatios}) => {
+      if (!aspectRatios?.length) throw new Error('Missing formats');
+      if (live) setChoices(aspectRatios);
+    }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [attempt]);
+  return <section className="model-options ratio-options" id="composer-ratio-options" aria-label="Aspect ratio options">
+    <strong>Aspect ratio</strong>
+    {failed ? <><span role="alert">Could not load aspect ratios.</span>
+      <button type="button" onClick={() => { setFailed(false); setAttempt(attempt + 1); }}>Retry</button></>
+      : !choices ? <span role="status">Loading formats…</span>
+      : [...new Set([ratio, ...choices])].map((value) =>
+        <button key={value} type="button" aria-pressed={ratio === value}
+          disabled={busy || locked || !choices.includes(value)} onClick={() => onChoose(value)}>
+          {value}{ratio === value && <Check size={14}/>}
+        </button>)}
+    {locked ? <><p>This project already has rendered media. Its aspect ratio is fixed.</p>
+      {!busy && <button type="button" onClick={onNew}><FolderPlus size={14}/>New project</button>}</>
+      : busy ? <p>Formats can be changed between turns.</p>
+      : choices?.length === 1 && <p>Only {choices[0]} is available for this model pair.</p>}
+  </section>;
 }
 
 function ModelOptions({onSaved}: {onSaved: (config: AgentConfig) => void}) {
