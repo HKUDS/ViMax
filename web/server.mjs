@@ -35,6 +35,8 @@ let pending = null;
 let turnVersion = 0;
 let configVersion = 0;
 let savingConfig = false;
+let shotAction = null;
+let shotWorker = null;
 const steerReplies = new Map();
 
 let vite = null;
@@ -53,7 +55,7 @@ const server = createServer(async (request, response) => {
     }
     if (url.pathname === '/api/config' && request.method === 'PUT') {
       const body = await readJsonBody(request);
-      if (savingConfig || pending || opening) return sendJson(response, 409, {error: 'Wait for the active project before changing settings'});
+      if (savingConfig || pending || opening || shotAction) return sendJson(response, 409, {error: 'Wait for the active project before changing settings'});
       savingConfig = true;
       try {
         const config = await saveAgentConfig(repoRoot, body);
@@ -67,7 +69,7 @@ const server = createServer(async (request, response) => {
       if (!current.sessions.some((session) => session.sessionId === sessionId)) {
         return sendJson(response, 404, {error: 'Project not found'});
       }
-      if (opening || pending) return sendJson(response, 409, {error: 'Wait for the active project before deleting a project'});
+      if (opening || pending || shotAction) return sendJson(response, 409, {error: 'Wait for the active project before deleting a project'});
       if (sessionId === activeSessionId) stopAgent('delete');
       const state = await deleteSession(repoRoot, sessionId);
       broadcast({type: 'sessions_changed', ...state, deletedSessionId: sessionId});
@@ -81,6 +83,26 @@ const server = createServer(async (request, response) => {
     }
     if (url.pathname === '/api/artifact' && request.method === 'GET') {
       return await streamArtifact(request, response, url.searchParams.get('session') || '', url.searchParams.get('path') || '');
+    }
+    if (url.pathname === '/api/shot-actions' && request.method === 'POST') {
+      if (!request.headers['content-type']?.startsWith('application/json') ||
+          (request.headers.origin && request.headers.origin !== url.origin)) {
+        return sendJson(response, 403, {error: 'Expected a same-origin JSON request.'});
+      }
+      const body = JSON.parse((await readBinaryBody(request, 512_000)).toString('utf8'));
+      const {sessionId, shot, action} = body;
+      if (typeof shot !== 'string' || !/^(script2video|idea2video\/scene_\d+|novel2video\/videos\/event_\d+\/scene_\d+)\/shots\/\d+$/.test(shot) ||
+          !['edit', 'image', 'video'].includes(action)) return sendJson(response, 400, {error: 'Invalid shot action.'});
+      const state = await readSessionState(repoRoot);
+      if (!state.sessions.some(s => s.sessionId === sessionId)) return sendJson(response, 404, {error: 'Project not found.'});
+      if (pending || opening || savingConfig || shotAction) return sendJson(response, 409, {error: 'Wait for the current operation to finish.'});
+      shotAction = {sessionId, shot, action};
+      const notify = () => broadcast({type: 'shot_action', shotAction}, sessionId);
+      notify();
+      try {
+        await runShotAction(body);
+        return sendJson(response, 200, {ok: true});
+      } finally { shotAction = null; notify(); }
     }
     if (url.pathname === '/api/uploads' && request.method === 'POST') {
       const sessionId = url.searchParams.get('session') || '';
@@ -122,7 +144,7 @@ const server = createServer(async (request, response) => {
         if (!await accepted) return sendJson(response, 409, {error: 'The agent can no longer accept guidance for this turn.'});
         return sendJson(response, 202, {ok: true});
       }
-      if (!body.sessionId || body.sessionId !== activeSessionId || savingConfig || opening || !agentProcess?.stdin.writable || pending) {
+      if (!body.sessionId || body.sessionId !== activeSessionId || savingConfig || opening || shotAction || !agentProcess?.stdin.writable || pending) {
         return sendJson(response, 409, {error: 'The project is busy or not connected'});
       }
       pending = {sessionId: activeSessionId, text: String(body.displayText || text), events: []};
@@ -174,6 +196,7 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 async function startAgent({newSession, sessionId, projectName = ''}) {
+  if (shotAction) throw Object.assign(new Error('Wait for the shot action to finish.'), {statusCode: 409});
   if (savingConfig) throw Object.assign(new Error('Settings are being saved'), {statusCode: 409});
   if (newSession && sessionId) throw new Error('Choose either a new or existing session');
   if (!newSession && !sessionId) throw Object.assign(new Error('A project is required'), {statusCode: 400});
@@ -328,7 +351,7 @@ async function openEventStream(request, response, sessionId) {
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no',
   });
-  response.write(`data: ${JSON.stringify({type: 'workspace_snapshot', messages, live})}\n\n`);
+  response.write(`data: ${JSON.stringify({type: 'workspace_snapshot', messages, live, shotAction: shotAction?.sessionId === sessionId ? shotAction : null})}\n\n`);
   const subscriber = {response, sessionId};
   subscribers.add(subscriber);
   const heartbeat = setInterval(() => response.write(': keepalive\n\n'), 15_000);
@@ -338,10 +361,10 @@ async function openEventStream(request, response, sessionId) {
   });
 }
 
-function broadcast(event) {
+function broadcast(event, targetSession = activeSessionId) {
   const payload = `data: ${JSON.stringify(event)}\n\n`;
   for (const {sessionId, response} of subscribers) {
-    if (event.type === 'sessions_changed' || sessionId === activeSessionId) response.write(payload);
+    if (event.type === 'sessions_changed' || sessionId === targetSession) response.write(payload);
   }
 }
 
@@ -370,6 +393,32 @@ function agentCommand() {
   if (process.env.VIMAX_AGENT_COMMAND) {
     return {command: process.env.VIMAX_AGENT_COMMAND, args: splitArgs(process.env.VIMAX_AGENT_ARGS || '')};
   }
+  return pythonCommand();
+}
+
+function runShotAction(body) {
+  const {command, args} = pythonCommand();
+  return new Promise((resolve, reject) => {
+    const worker = spawn(command, [...args, '-m', 'agent_runtime.shot_actions'], {
+      cwd: repoRoot, env: {...process.env, PYTHONPATH: [path.dirname(webRoot), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter)},
+      stdio: ['pipe', 'pipe', 'ignore'], timeout: 30 * 60_000,
+    });
+    shotWorker = worker;
+    let tail = '';
+    worker.stdout.setEncoding('utf8').on('data', chunk => { tail = (tail + chunk).slice(-2048); });
+    worker.stdin.on('error', () => {});
+    worker.once('error', () => reject(new Error('Could not start the ViMax Python runtime.')));
+    worker.once('close', code => {
+      if (shotWorker === worker) shotWorker = null;
+      if (code === 0) return resolve();
+      const error = tail.match(/^SHOT_ACTION_ERROR (".*")$/m);
+      reject(Object.assign(new Error(code === 2 && error ? JSON.parse(error[1]) : 'Shot action failed. Check model settings and shot inputs. The previous file was kept.'), {statusCode: 422}));
+    });
+    worker.stdin.end(JSON.stringify(body));
+  });
+}
+
+function pythonCommand() {
   const configuredPython = process.env.VIMAX_PYTHON_CMD;
   if (configuredPython) return {command: configuredPython, args: []};
   const bundledUv = process.env.VIMAX_UV_CMD || path.join(process.env.HOME || '', '.local', 'bin', 'uv');
@@ -464,6 +513,7 @@ async function serveProductionApp(response, pathname) {
 }
 
 function shutdown() {
+  shotWorker?.kill('SIGTERM');
   stopAgent('shutdown');
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 1_000).unref();

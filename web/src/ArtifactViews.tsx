@@ -4,6 +4,7 @@ import {castGroups, castMembers} from './characters';
 import {sceneLabel} from './shotDependencies';
 import {mediaUrl, useArtifactDocuments} from './useArtifactDocuments';
 import {ResizablePanel} from './ResizablePanel';
+import {RegenerateButton, ShotEditor} from './ShotControls';
 import {extractStoryboardPreviews, formatStructuredValue, friendlyArtifactTitle, friendlyFieldLabel,
   isArtifactPathField, isJsonArtifact, isJsonObject, isJsonPrimitive, isStoryboardArtifact,
   relatedVisualArtifacts, structuredRecordTitle} from './artifactPresentation';
@@ -28,7 +29,8 @@ export function ProjectArtifactsPanel({open, artifacts, generating, onClose}: {
     board, shots: extractStoryboardPreviews(docs?.[board.path] ?? null, board.path).map(shot => {
       const dir = board.path.slice(0, -board.name.length) + 'shots/' + shot.shotIndex + '/';
       const items = files.filter(f => f.path.startsWith(dir));
-      const still = items.find(f => f.kind === 'image' && /^first_frame\./i.test(f.name) && f.path === dir + f.name && f.size > 0);
+      const still = items.find(f => f.path === dir + 'first_frame.png' && f.size > 0) ||
+        items.find(f => f.kind === 'image' && /^first_frame\./i.test(f.name) && f.path === dir + f.name && f.size > 0);
       const clips = items.filter(f => f.kind === 'video' && /^video\./i.test(f.name) && f.path === dir + f.name && f.size > 0);
       return {...shot, dir, still, clips, rest: items.filter(f => f !== still && !clips.includes(f))};
     }),
@@ -128,9 +130,7 @@ function useDocument(file: Artifact) {
 
 function Portraits({images, onPreview}: {images: Artifact[]; onPreview: Preview}) {
   if (!images.length) return null;
-  return <div className="cast-portraits">{images.map(image => <button key={image.url} className="shot-still"
-    title={visualArtifactLabel(image)} aria-label={'Preview ' + visualArtifactLabel(image)} onClick={() => onPreview(image)}>
-    <img alt="" loading="lazy" src={mediaUrl(image)}/></button>)}</div>;
+  return <div className="cast-portraits"><MediaGrid items={images} onPreview={onPreview}/></div>;
 }
 
 function CharacterFile({file, portraits, onPreview}: {file: Artifact; portraits: Artifact[]; onPreview: Preview}) {
@@ -139,7 +139,7 @@ function CharacterFile({file, portraits, onPreview}: {file: Artifact; portraits:
   const used = new Set(members.flatMap(c => c.images));
   return <>
     {members.map((c, i) => <article key={i} className="cast-member">
-      <h3>{c.name}</h3>{c.notes.map((note, j) => <p key={j}>{note}</p>)}
+      <div className="cast-copy"><h3>{c.name}</h3>{c.notes.map((note, j) => <p key={j}>{note}</p>)}</div>
       <Portraits images={c.images} onPreview={onPreview}/>
     </article>)}
     {doc?.error && <p className="library-note">{doc.error}</p>}
@@ -163,19 +163,20 @@ function ShotList({shots, generating, highlighted, onPreview}: {shots: Shot[]; g
     return <li key={shot.id} id={'shot:' + shot.id} tabIndex={-1} className={highlighted === shot.id ? 'shot-highlight' : undefined}>
       <h3>Shot {String(shot.shotIndex + 1).padStart(2, '0')}</h3>
       <div className="shot-previews">
-        {still && !makingFrame ? <button className="shot-still" onClick={() => onPreview(still)} aria-label={'Preview ' + visualArtifactLabel(still)}>
-          <img src={mediaUrl(still)} loading="lazy" alt={'Keyframe for shot ' + (shot.shotIndex + 1)}/>
-        </button> : <Placeholder active={makingFrame}/>}
+        <div>{still && !makingFrame ? <MediaTile item={still} onPreview={onPreview}/> : <Placeholder active={makingFrame}/>}
+          <div className="media-caption"><span>Keyframe</span><RegenerateButton shot={dir.slice(0,-1)} kind="image"
+            exists={!!still} available={rest.some(f => f.name === 'shot_description.json') && (!!still || rest.some(f => f.name === 'first_frame_selector_output.json'))}/></div></div>
+        <div>
         {!clips.length || makingClip ? <Placeholder video active={makingClip}/> :
-          clips.map((clip) => <button key={clip.url} className="shot-still shot-clip" onClick={() => onPreview(clip)}
-          aria-label={'Play ' + visualArtifactLabel(clip)} title={'Play ' + visualArtifactLabel(clip)}>
-          <video src={mediaUrl(clip)} muted playsInline preload="metadata" aria-hidden="true"/><Play size={16}/>
-        </button>)}
+          <MediaTile item={clips.find(c => c.name === 'video.mp4') || clips[0]} onPreview={onPreview}/>}
+          <div className="media-caption"><span>Video</span><RegenerateButton shot={dir.slice(0,-1)} kind="video"
+            exists={clips.length > 0} available={!!still && rest.some(f => f.name === 'shot_description.json')}/></div></div>
       </div>
       <p>{shot.description}</p>
-      {rest.length > 0 && <details className="shot-assets"><summary><ChevronRight size={14}/>Shot files <small>{rest.length}</small></summary>
-        {rest.map((file) => <FileItem key={file.url} file={file} onPreview={onPreview}/>)}
-      </details>}
+      {rest.length > 0 && <div className="shot-files">
+        {rest.filter(f => f.kind === 'document').map(file => <FileItem key={file.url} file={file} compact onPreview={onPreview}/>)}
+        <MediaGrid items={rest.filter(f => f.kind !== 'document')} onPreview={onPreview}/>
+      </div>}
     </li>;
   })}</ol>;
 }
@@ -193,21 +194,33 @@ function FileLibrary({files, onPreview}: {files: Artifact[]; onPreview: Preview}
   return <>{[...groups].sort(([a], [b]) => a.localeCompare(b, undefined, {numeric: true})).map(([group, entries]) =>
     <section key={group} className="library-file-group">
       <h3 className="library-section-label">{group ? sceneName(entries[0]) : 'Project files'}</h3>
-      {entries.map((file) => <FileItem key={file.url} file={file} media={media} onPreview={onPreview}/>)}
+      {entries.filter(f => f.kind === 'document').map((file) => <FileItem key={file.url} file={file} media={media} onPreview={onPreview}/>)}
+      <MediaGrid items={entries.filter(f => f.kind !== 'document')} onPreview={onPreview}/>
     </section>)}</>;
 }
 
-function FileItem({file, onPreview, media}: {file: Artifact; onPreview: Preview; media?: Artifact[]}) {
-  const [expanded, setExpanded] = useState(false);
-  if (file.kind !== 'document') return <button className="library-media-row" onClick={() => onPreview(file)}>
-    {file.kind === 'video' ? <Film size={15}/> : <ImageIcon size={15}/>}
-    <span>{visualArtifactLabel(file)}</span><small>{formatBytes(file.size)}</small>
+function MediaTile({item, onPreview}: {item: Artifact; onPreview: Preview}) {
+  const video = item.kind === 'video';
+  const label = (video ? 'Play ' : 'Preview ') + visualArtifactLabel(item);
+  return <button type="button" className={'shot-still' + (video ? ' shot-clip' : '')} aria-label={label} title={label} onClick={() => onPreview(item)}>
+    {video ? <><video src={mediaUrl(item)} muted playsInline preload="metadata" aria-hidden="true"/><Play size={16}/></> :
+      <img alt="" loading="lazy" src={mediaUrl(item)}/>}
   </button>;
+}
+
+function MediaGrid({items, onPreview}: {items: Artifact[]; onPreview: Preview}) {
+  if (!items.length) return null;
+  return <div className="library-media-grid">{items.map(item => <figure key={item.url}><MediaTile item={item} onPreview={onPreview}/>
+    <figcaption>{visualArtifactLabel(item)}</figcaption></figure>)}</div>;
+}
+
+function FileItem({file, onPreview, media, compact}: {file: Artifact; onPreview: Preview; media?: Artifact[]; compact?: boolean}) {
+  const [expanded, setExpanded] = useState(false);
   const related = media && expanded ? relatedVisualArtifacts(file, media) : [];
   return <details className="library-document" onToggle={(event) => setExpanded(event.currentTarget.open)}>
-    <summary><FileText size={15}/><span>{friendlyArtifactTitle(file)}</span><ChevronRight size={14}/></summary>
+    <summary><FileText size={15}/><span>{compact ? friendlyArtifactTitle(file).split(' · ').at(-1) : friendlyArtifactTitle(file)}</span><ChevronRight size={14}/></summary>
     {expanded && <div className="library-document-body"><DocumentBody file={file}/>
-      {related.map((item) => <FileItem key={item.url} file={item} onPreview={onPreview}/>)}
+      <MediaGrid items={related} onPreview={onPreview}/>
     </div>}
   </details>;
 }
@@ -216,7 +229,7 @@ function DocumentBody({file}: {file: Artifact}) {
   const doc = useDocument(file);
   if (!doc || doc.error) return <p className="library-note">{doc?.error || 'Loading…'}</p>;
   if (!isJsonArtifact(file)) return <p className="library-text">{String(doc.value ?? '')}</p>;
-  return <StructuredDocument artifact={file} value={doc.value ?? null}/>;
+  return <><ShotEditor file={file} value={doc.value ?? null}/><StructuredDocument artifact={file} value={doc.value ?? null}/></>;
 }
 
 function MediaPreviewDialog({artifact, onClose}: {artifact: Artifact; onClose: () => void}) {
@@ -303,12 +316,6 @@ function isPrimitiveArray(value: JsonValue): value is Array<string | number | bo
 }
 
 
-function formatBytes(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 function visualArtifactLabel(artifact: Artifact): string {
   const scene = artifact.path.match(/(?:^|\/)scene_(\d+)(?:\/|$)/i)?.[1];
   const shot = artifact.path.match(/(?:^|\/)shots\/(\d+)(?:\/|$)/i)?.[1];
@@ -317,7 +324,7 @@ function visualArtifactLabel(artifact: Artifact): string {
     .replace(/\.[^.]+$/, '')
     .replace(/[_-]+/g, ' ')
     .replace(/\b\w/g, (character) => character.toUpperCase());
-  if (portrait) return `${portrait[1]} · ${base}`;
+  if (portrait) return `${portrait[1].replace(/^\d+_/, '')} · ${base}`;
   const context = [];
   if (scene !== undefined) context.push(`Scene ${Number(scene) + 1}`);
   if (shot !== undefined) context.push(`Shot ${Number(shot) + 1}`);

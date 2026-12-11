@@ -31,6 +31,8 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {deleteSession, getAgentConfig, getArtifacts, getSessions, saveAgentConfig, sendMessage, startAgent, stopAgent, subscribeToEvents, uploadWorkspaceFile} from './api';
 import {ProjectArtifactsPanel} from './ArtifactViews';
+import {ShotActions} from './ShotControls';
+import {runShotAction} from './api';
 import {ComposerModels} from './ComposerModels';
 import {ResizablePanel} from './ResizablePanel';
 import {applyAgentEvent, composeAgentPrompt, createChatState, humanize} from './events';
@@ -47,6 +49,7 @@ export default function App() {
   const [selectedSessionId, setSelectedSessionId] = useState('');
   const [chat, setChat] = useState<ChatState>(() => createChatState());
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [shotAction, setShotAction] = useState<{shot: string; action: string} | null>(null);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('workspace');
   const selectedRef = useRef('');
   const submitting = useRef(false);
@@ -111,6 +114,7 @@ export default function App() {
     setSelectedSessionId(id);
     setDraftRatio(undefined);
     setArtifacts([]);
+    setShotAction(null);
     setChat(createChatState());
     setLoadError('');
   }, []);
@@ -130,6 +134,11 @@ export default function App() {
     if (!selectedSessionId) return;
     return subscribeToEvents(selectedSessionId, (event) => {
       if (selectedRef.current !== selectedSessionId) return;
+      if (event.type === 'shot_action' || event.type === 'workspace_snapshot') {
+        setShotAction(event.shotAction ?? null);
+        if (!event.shotAction) void refreshArtifacts(selectedSessionId);
+        if (event.type === 'shot_action') return;
+      }
       if (event.type === 'sessions_changed') {
         setSessions(event.sessions || []);
         if (event.deletedSessionId === selectedSessionId) selectProject(event.activeSessionId || '');
@@ -458,13 +467,16 @@ export default function App() {
         </div>}
       </main>
 
-      <ProjectArtifactsPanel
+      <ShotActions.Provider value={{busy: chat.busy || !!shotAction, run: async (shot, action, details) => {
+        await runShotAction(selectedSessionId, shot, action, details);
+        await refreshArtifacts(selectedSessionId);
+      }}}><ProjectArtifactsPanel
         key={selectedSessionId}
         open={panelOpen && workspaceView === 'workspace'}
         artifacts={artifacts}
-        generating={chat.generating}
+        generating={shotAction && shotAction.action !== 'edit' ? [...chat.generating, shotAction.shot + (shotAction.action === 'image' ? '/first_frame.png' : '/video.mp4')] : chat.generating}
         onClose={() => setPanelPreference(false)}
-      />
+      /></ShotActions.Provider>
       <DeleteProjectDialog
         session={pendingDelete}
         deleting={deleting}

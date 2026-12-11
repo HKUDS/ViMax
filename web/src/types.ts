@@ -57,6 +57,7 @@ export type Message = {
 };
 
 export type AgentEvent = {
+  shotAction?: {shot: string; action: 'edit' | 'video' | 'image'} | null;
   id?: string;
   messages?: Message[];
   live?: {text: string; turnId?: string; events: AgentEvent[]; generating?: string[]} | null;

@@ -29,9 +29,11 @@ beforeAll(async () => {
   await mkdir(path.join(root, '.vimax/logs'), {recursive: true});
   for (const id of ['alpha', 'beta']) await mkdir(path.join(root, '.working_dir', id), {recursive: true});
   await writeFile(path.join(root, '.working_dir/beta/clip.mp4'), Buffer.alloc(1024 * 1024, 7));
+  await writeFile(path.join(root, '.vimax/sessions.json'), JSON.stringify({sessions: {beta: {session_id: 'beta'}}}));
   server = spawn(process.execPath, [path.join(here, 'server.mjs')], {env: {
     ...process.env, VIMAX_WORKSPACE_ROOT: root, VIMAX_WEB_PORT: '0', VIMAX_WEB_HOST: '127.0.0.1',
     VIMAX_AGENT_COMMAND: process.execPath, VIMAX_AGENT_ARGS: '', VIMAX_AGENT_ENTRY: path.join(here, 'test/controlled-agent.mjs'),
+    VIMAX_PYTHON_CMD: process.env.VIMAX_PYTHON_CMD || 'python3',
   }, stdio: ['ignore', 'pipe', 'inherit']});
   const [line] = await once(server.stdout, 'data');
   base = String(line).trim().split(' ').at(-1);
@@ -58,6 +60,7 @@ it('keeps a live turn across reconnect, project inspection and interrupted media
   expect((await post('/api/messages', {sessionId: 'beta', text: 'wrong project'})).status).toBe(409);
   expect((await post('/api/agent/start', a)).status).toBe(200);
   expect((await post('/api/messages', {...a, text: 'duplicate'})).status).toBe(409);
+  expect((await shotAction({sessionId: 'beta', shot: 'script2video/shots/0', action: 'video'})).status).toBe(409);
 
   const url = base + '/api/artifact?session=beta&path=clip.mp4';
   const full = await fetch(url);
@@ -86,4 +89,21 @@ it('keeps a live turn across reconnect, project inspection and interrupted media
   expect((await snapshot('alpha')).messages.map(m => m.text)).toEqual(['plan a film', guidance.text, 'planned']);
   expect((await post('/api/messages', guidance)).status).toBe(409);
   expect((await post('/api/agent/start', {sessionId: 'beta'})).status).toBe(200);
+});
+
+function shotAction(body, headers = {}) {
+  return fetch(base + '/api/shot-actions', {method: 'POST', headers: {'content-type': 'application/json', ...headers}, body: JSON.stringify(body)});
+}
+
+it('saves edited shot prose, rejects stale and cross-origin writes', async () => {
+  const shot = 'script2video/shots/0';
+  await mkdir(path.join(root, '.working_dir/beta', shot), {recursive: true});
+  const file = 'shot_description.json';
+  await writeFile(path.join(root, '.working_dir/beta', shot, file), '{"motion_desc":"Pan"}');
+  const edit = {sessionId: 'beta', shot, action: 'edit', file, original: {motion_desc: 'Pan'}, changes: {motion_desc: 'Hold'}};
+  expect((await shotAction(edit, {origin: 'https://other.invalid'})).status).toBe(403);
+  expect((await shotAction({...edit, sessionId: 'missing'})).status).toBe(404);
+  expect((await shotAction(edit)).status).toBe(200);
+  expect(await (await fetch(base + '/api/artifact?session=beta&path=' + shot + '/' + file)).json()).toEqual({motion_desc: 'Hold'});
+  expect((await shotAction(edit)).status).toBe(422);
 });

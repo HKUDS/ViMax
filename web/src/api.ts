@@ -24,6 +24,10 @@ export async function getArtifacts(sessionId: string) {
   return request<{artifacts: Artifact[]}>(`/api/artifacts?session=${encodeURIComponent(sessionId)}`);
 }
 
+export function runShotAction(sessionId: string, shot: string, action: 'edit' | 'image' | 'video', details = {}) {
+  return request<{ok: boolean}>('/api/shot-actions', {method: 'POST', body: JSON.stringify({sessionId, shot, action, ...details})});
+}
+
 export async function uploadWorkspaceFile(sessionId: string, file: File) {
   const url = `/api/uploads?session=${encodeURIComponent(sessionId)}&name=${encodeURIComponent(file.name)}`;
   const response = await fetch(url, {
