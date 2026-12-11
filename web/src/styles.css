@@ -3089,8 +3089,10 @@ html[data-theme='dark'] .storyboard-panel > footer button:hover:not(:disabled) {
 .library-shots { list-style: none; padding: 0; margin: 0; }
 .library-shots > li + li { margin-top: 9px; padding-top: 10px; border-top: 1px solid var(--line); }
 .library-shots h3 { font-size: 13px; margin: 0 0 3px; }
-.shot-previews { display: grid; grid-template-columns: repeat(2, minmax(0, 112px)); align-items: start; gap: 5px 8px; margin: 6px 0; }
-.shot-previews .shot-clip { grid-column: 2; cursor: pointer; }
+.shot-previews { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 5px 8px; margin: 6px 0; }
+.shot-previews .shot-clip { cursor: pointer; }
+.shot-previews .shot-still:not(.shot-clip) ~ .shot-clip { grid-column: 2; }
+.shot-previews > :only-child { grid-column: 1 / -1; }
 .library-shots p, .library-text { margin: 8px 0; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
 .library-text { white-space: pre-wrap; }
 .library-shots p { margin: 4px 0; }
