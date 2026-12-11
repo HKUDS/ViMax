@@ -30,6 +30,8 @@ image_selection:
 
 聊天模型用于叙事规划；生成多张候选关键帧时，也负责看图筛选，此时需要支持视觉输入的模型。`image_selection.num_candidates` 默认为 `2`，设为 `1` 可跳过筛选，也可以用环境变量 `VIMAX_IMAGE_NUM_CANDIDATES` 覆盖。
 
+叙事规划每次调用默认最多使用 16,384 个输出 token，包括推理 token。分镜被截断时，可在模型支持的输出上限内调高 `llm.max_completion_tokens`。环境变量 `VIMAX_NARRATIVE_MAX_TOKENS` 优先于 YAML 配置。
+
 ## 切换生图或视频模型
 
 在表中对应的区块同时修改 `model` 和 `base_url`，并使用该供应商的密钥。Agent 会根据接口地址选择适配器。

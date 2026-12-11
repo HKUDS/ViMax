@@ -4,6 +4,7 @@
 llm:
   model_provider: openai
   model: <YOUR_LLM_MODEL>
+  max_completion_tokens: 16384
   base_url: <YOUR_LLM_BASE_URL>
   api_key: ''
 

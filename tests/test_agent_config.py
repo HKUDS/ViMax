@@ -20,6 +20,7 @@ from agent_runtime.config import (
     llm_base_url,
     llm_model,
     llm_model_provider,
+    narrative_max_tokens,
     load_agent_config,
     reranker_api_key,
     reranker_base_url,
@@ -37,6 +38,18 @@ class AgentConfigTests(unittest.TestCase):
 
     def tearDown(self):
         load_agent_config.cache_clear()
+
+    def test_narrative_budget_precedence(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(narrative_max_tokens(tmp), 16384)
+            config = Path(tmp) / "configs" / "agent.local.yaml"
+            config.parent.mkdir()
+            config.write_text("llm:\n  max_completion_tokens: 8192\n")
+            load_agent_config.cache_clear()
+            self.assertEqual(narrative_max_tokens(tmp), 8192)
+            for value, expected in [("32768", 32768), ("1", 256), ("oops", 16384)]:
+                with patch.dict(os.environ, {"VIMAX_NARRATIVE_MAX_TOKENS": value}):
+                    self.assertEqual(narrative_max_tokens(tmp), expected)
 
     def test_reads_agent_local_config(self):
         with tempfile.TemporaryDirectory() as tmp:

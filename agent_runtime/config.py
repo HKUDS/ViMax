@@ -10,6 +10,7 @@ from utils.image_selection import image_candidate_count_from_config
 
 DEFAULT_LLM_MODEL = "gpt-5.5"
 DEFAULT_LLM_MODEL_PROVIDER = "openai"
+DEFAULT_NARRATIVE_MAX_TOKENS = 16_384
 DEFAULT_LLM_BASE_URL = "https://yunwu.ai/v1"
 DEFAULT_IMAGE_MODEL = "gemini-3.1-flash-image-preview"
 DEFAULT_IMAGE_BASE_URL = "https://yunwu.ai"
@@ -49,6 +50,19 @@ def config_value(section: str, key: str, env_names: list[str], default: str = ""
 
 def llm_model(workspace_root: str | Path = ".") -> str:
     return config_value("llm", "model", ["VIMAX_LLM_MODEL"], DEFAULT_LLM_MODEL, workspace_root)
+
+
+def narrative_max_tokens(workspace_root: str | Path = ".") -> int:
+    raw = os.environ.get("VIMAX_NARRATIVE_MAX_TOKENS")
+    if raw is None:
+        section = load_agent_config(workspace_root).get("llm", {})
+        raw = section.get("max_completion_tokens") if isinstance(section, dict) else None
+    if not isinstance(raw, (str, int)) or isinstance(raw, bool):
+        return DEFAULT_NARRATIVE_MAX_TOKENS
+    try:
+        return max(256, int(raw))
+    except ValueError:
+        return DEFAULT_NARRATIVE_MAX_TOKENS
 
 
 def llm_model_provider(workspace_root: str | Path = ".") -> str:

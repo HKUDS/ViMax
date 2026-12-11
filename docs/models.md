@@ -30,6 +30,8 @@ Set `VIMAX_LLM_API_KEY` and `VIMAX_IMAGE_API_KEY` to your Yunwu key, and `VIMAX_
 
 The chat model handles planning and, when multiple keyframes are generated, visual selection. Use a vision-capable chat model for selection. Set `image_selection.num_candidates` to `1` to skip it; the default is `2`. You can override this with `VIMAX_IMAGE_NUM_CANDIDATES`.
 
+Narrative planning defaults to a completion budget of 16,384 tokens per call, including reasoning tokens. If a storyboard is cut off, increase `llm.max_completion_tokens` within your model's output limit. The environment variable `VIMAX_NARRATIVE_MAX_TOKENS` overrides the YAML setting.
+
 ## Switch an image or video model
 
 Change both `model` and `base_url` in the indicated section and use a key for that service. The agent selects the media adapter from the URL.

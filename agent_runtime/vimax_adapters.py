@@ -30,6 +30,7 @@ from tools.video_generator_omni_google_api import VideoGeneratorOmniGoogleAPI
 from tools.video_generator_veo_google_api import VideoGeneratorVeoGoogleAPI
 from tools.video_generator_veo_yunwu_api import VideoGeneratorVeoYunwuAPI
 
+from .config import narrative_max_tokens
 from .config import api_provider_from_base_url, embedding_api_key, embedding_base_url, embedding_model, embedding_model_provider, image_api_key, image_base_url, image_model, llm_api_key, llm_base_url, llm_model, llm_model_provider, reranker_api_key, reranker_base_url, reranker_model, video_api_key, video_base_url, video_model, video_provider
 from .models import ToolResult
 from .config import image_num_candidates
@@ -141,9 +142,9 @@ class ViMaxAdapters:
                 await asyncio.sleep(0)
             generated_before = self.session_index.artifact_checklist(session_id)
             if runtime:
-                runtime.emit_progress("Initializing bounded chat model", stage="initializing_llm", metadata={"session_id": session_id, "timeout_seconds": _llm_request_timeout_seconds(), "max_tokens": _narrative_max_tokens()})
+                runtime.emit_progress("Initializing bounded chat model", stage="initializing_llm", metadata={"session_id": session_id, "timeout_seconds": _llm_request_timeout_seconds(), "max_tokens": narrative_max_tokens(self.workspace_root)})
                 await asyncio.sleep(0)
-            chat_model = _build_chat_model()
+            chat_model = _build_chat_model(self.workspace_root)
             if runtime:
                 runtime.emit_progress("Bounded chat model initialized", stage="chat_model_ready", metadata={"session_id": session_id})
                 await asyncio.sleep(0)
@@ -249,7 +250,7 @@ class ViMaxAdapters:
             self.session_index.update_stage(session_id, "narrative_planning", "Revising structured text artifact")
             if runtime:
                 runtime.emit_progress("Revising structured text artifact", stage="revising", metadata={"session_id": session_id, "revision_target": revision_target})
-            chat_model = _build_chat_model()
+            chat_model = _build_chat_model(self.workspace_root)
             before = target_path.read_text(encoding="utf-8")
             revised = await _revise_artifact_with_llm(chat_model, target_path.relative_to(working_dir).as_posix(), before, revision_instruction)
             if target_path.suffix == ".json":
@@ -357,7 +358,7 @@ class ViMaxAdapters:
         self.session_index.update_stage(session_id, "rendering", "Rendering video artifacts")
         _write_render_status(working_dir, status="rendering", payload={"session_id": session_id, "render_started": True, "render_completed": False})
         try:
-            chat_model = _build_chat_model()
+            chat_model = _build_chat_model(self.workspace_root)
             image_generator = _build_image_generator()
             video_generator = _build_video_generator()
             num_image_candidates = image_num_candidates(self.workspace_root)
@@ -540,14 +541,6 @@ def _llm_request_timeout_seconds() -> float:
         return 300.0
 
 
-def _narrative_max_tokens() -> int:
-    raw = os.environ.get("VIMAX_NARRATIVE_MAX_TOKENS", "4096")
-    try:
-        return max(256, int(raw))
-    except ValueError:
-        return 4096
-
-
 def _pipeline_progress(runtime: ToolRuntimeContext | None, session_id: str, *, scene_index: int | None = None):
     if runtime is None:
         return None
@@ -562,18 +555,18 @@ def _pipeline_progress(runtime: ToolRuntimeContext | None, session_id: str, *, s
     return emit
 
 
-def _build_chat_model() -> Any:
-    api_key = llm_api_key()
+def _build_chat_model(workspace_root: str | Path = ".") -> Any:
+    api_key = llm_api_key(workspace_root)
     if not api_key:
         raise RuntimeError("VIMAX_LLM_API_KEY or configs/agent.local.yaml llm.api_key is required for narrative planning")
     return init_chat_model(
-        model=llm_model(),
-        model_provider=llm_model_provider(),
+        model=llm_model(workspace_root),
+        model_provider=llm_model_provider(workspace_root),
         api_key=api_key,
-        base_url=llm_base_url(),
+        base_url=llm_base_url(workspace_root),
         timeout=_llm_request_timeout_seconds(),
         max_retries=0,
-        max_completion_tokens=_narrative_max_tokens(),
+        max_completion_tokens=narrative_max_tokens(workspace_root),
     )
 
 
