@@ -2,6 +2,8 @@
 
 The Web workspace uses the existing ViMax agent loop and JSONL event stream. It does not implement workflow decisions in the browser.
 
+The runtime and production build support Node.js 18 or newer. For the Web test suite (`npm test`), use Node.js 22 LTS or newer supported by Vitest.
+
 New workspaces use OpenRouter for chat, images, video, embeddings and reranking. Set your keys in Settings or the environment. An existing private configuration is not migrated.
 
 Open **Artifacts** at the top right of the workspace. **Story** opens first with expandable narrative text, including the screenplay and any novel synopsis. In **Storyboard**, select a tile in the project overview to jump to its shot. The cast and their portraits follow the overview, then the shots from every scene in order. Dots mark a keyframe or clip currently being generated. **Files** includes project documents, uploads and renders. **Shot Graph** maps camera dependencies and selected frame references across the project; select a shot to inspect it. Use the expand arrows for a full-window view.

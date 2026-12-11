@@ -8,7 +8,7 @@ import hashlib
 from pathlib import Path
 from uuid import uuid4
 from typing import Any, Callable, Optional, Dict, List, Tuple, Literal, Type, TypeVar
-from moviepy import VideoFileClip, concatenate_videoclips
+from utils.video import concatenate_video_files
 from PIL import Image
 from agents import *
 from agents.best_image_selector import BestImageSelector
@@ -319,12 +319,11 @@ class Script2VideoPipeline:
         else:
             print(f"🎬 Starting concatenating videos...")
             _emit_render_progress(progress, "concat_start", "Concatenating video clips", {"shot_count": len(shot_descriptions)})
-            video_clips = [
-                VideoFileClip(os.path.join(self.working_dir, "shots", f"{shot_description.idx}", "video.mp4"))
+            video_paths = [
+                os.path.join(self.working_dir, "shots", f"{shot_description.idx}", "video.mp4")
                 for shot_description in shot_descriptions
             ]
-            final_video = concatenate_videoclips(video_clips)
-            final_video.write_videofile(final_video_path, codec="libx264", preset="medium")
+            concatenate_video_files(video_paths, final_video_path)
             print(f"☑️ Concatenated videos, saved to {final_video_path}.")
             _emit_render_progress(progress, "concat_done", "Final video concatenated", {"path": final_video_path})
 

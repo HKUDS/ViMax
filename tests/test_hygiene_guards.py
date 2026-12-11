@@ -4,16 +4,18 @@ packaging metadata, config templates, and test-suite isolation."""
 import asyncio
 import subprocess
 import sys
+import tempfile
 import tomllib
 import unittest
 from contextlib import suppress
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from array import array
 
+import imageio_ffmpeg
 import yaml
 
 from utils.rate_limiter import RateLimiter
-from utils.video import concatenate_video_files
+from utils.video import concatenate_video_files, video_edge_frame
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -45,28 +47,31 @@ class TestRateLimiterLocking(unittest.IsolatedAsyncioTestCase):
 
 
 class TestVideoConcatenationCleanup(unittest.TestCase):
-    def test_concatenate_closes_all_clips_even_on_failure(self):
-        clips = [MagicMock(), MagicMock()]
-        final = MagicMock()
-        with patch("utils.video.VideoFileClip", side_effect=clips), \
-             patch("utils.video.concatenate_videoclips", return_value=final):
-            concatenate_video_files(["a.mp4", "b.mp4"], "out.mp4")
-        final.write_videofile.assert_called_once()
-        final.close.assert_called_once()
-        for clip in clips:
-            clip.close.assert_called_once()
+    def test_mixed_clips_keep_frame_order_and_audio_timing(self):
+        ffmpeg = [imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-loglevel", "error"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a, b, out = root / "shot 'one'.mp4", root / "two.mp4", root / "output.mp4"
+            subprocess.run([*ffmpeg, "-f", "lavfi", "-i", "color=red:s=64x48:r=12:d=1", str(a)], check=True)
+            subprocess.run([*ffmpeg, "-f", "lavfi", "-i", "color=blue:s=48x64:r=24:d=1",
+                            "-f", "lavfi", "-i", "sine=frequency=440:duration=0.7", str(b)], check=True)
+            concatenate_video_files([a, b], out)
+            first, last = video_edge_frame(out), video_edge_frame(out, last=True)
+            self.assertEqual(first.size, (64, 64))
+            self.assertGreater(first.getpixel((32, 32))[0], 230)
+            self.assertGreater(last.getpixel((32, 32))[2], 230)
+            pcm = array("h", subprocess.check_output([*ffmpeg, "-i", str(out), "-map", "0:a:0",
+                                                     "-ac", "1", "-ar", "8000", "-f", "s16le", "-"]))
+            self.assertAlmostEqual(len(pcm) / 8000, 2, delta=0.15)
+            self.assertLess(max(map(abs, pcm[2000:6000])), 20)
+            self.assertGreater(max(map(abs, pcm[10000:12000])), 500)
 
-        # And when writing fails, the ffmpeg readers must still be released.
-        clips = [MagicMock(), MagicMock()]
-        final = MagicMock()
-        final.write_videofile.side_effect = OSError("disk full")
-        with patch("utils.video.VideoFileClip", side_effect=clips), \
-             patch("utils.video.concatenate_videoclips", return_value=final):
-            with self.assertRaises(OSError):
-                concatenate_video_files(["a.mp4", "b.mp4"], "out.mp4")
-        final.close.assert_called_once()
-        for clip in clips:
-            clip.close.assert_called_once()
+            # Failed exports must neither clobber an existing film nor leave temporary segments.
+            original = out.read_bytes()
+            with self.assertRaises(subprocess.CalledProcessError):
+                concatenate_video_files([a], out, codec="no-such-encoder")
+            self.assertEqual(out.read_bytes(), original)
+            self.assertEqual(set(root.iterdir()), {a, b, out})
 
 
 class TestPackagingMetadata(unittest.TestCase):

@@ -14,8 +14,7 @@ from interfaces import ShotDescription, ShotBriefDescription, Camera, ImageOutpu
 from tools.image_orientation import keyframe_options
 
 
-from moviepy import VideoFileClip
-from PIL import Image
+from utils.video import video_edge_frame
 
 
 system_prompt_template_select_reference_camera = \
@@ -221,20 +220,9 @@ class CameraImageGenerator:
 
         video_name = os.path.basename(transition_video_path).split('.')[0]
         second_video_path = os.path.join(output_dir, f"{video_name}-Scene-002.mp4")
-        if os.path.exists(second_video_path):
-            # use first frame of second shot as new camera image
-            clip = VideoFileClip(second_video_path)
-            ff = clip.get_frame(0)
-            ff = Image.fromarray(ff.astype('uint8'), 'RGB')
-            return ImageOutput(fmt="pil", ext="png", data=ff)
-        else:
-            # use last frame of transition video to instead
-            clip = VideoFileClip(transition_video_path)
-            lf_time = clip.duration - (1 / clip.fps)
-            lf_time = max(0, lf_time)
-            lf = clip.get_frame(lf_time)
-            lf = Image.fromarray(lf.astype('uint8'), 'RGB')
-            return ImageOutput(fmt="pil", ext="png", data=lf)
+        frame = (video_edge_frame(second_video_path) if os.path.exists(second_video_path)
+                 else video_edge_frame(transition_video_path, last=True))
+        return ImageOutput(fmt="pil", ext="png", data=frame)
 
 
     async def generate_first_frame(

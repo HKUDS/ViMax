@@ -3,7 +3,7 @@
 These tests verify provider preset resolution and default pipeline config
 loading. They mock the LangChain factory so no real API calls are made.
 
-Heavy multimedia dependencies (moviepy, scenedetect, cv2, google-genai,
+Heavy multimedia dependencies (scenedetect, cv2, google-genai,
 etc.) are stubbed in setUpModule and restored in tearDownModule. Stubbing
 at import time leaked the MagicMocks into sys.modules for every test module
 collected after this one, making suite results import-order dependent.
@@ -17,7 +17,7 @@ import unittest
 from unittest.mock import patch, MagicMock
 
 _STUB_MODULES = [
-    "moviepy", "cv2", "scenedetect", "scenedetect.detectors",
+    "cv2", "scenedetect", "scenedetect.detectors",
     "PIL", "PIL.Image",
     "faiss",
     "google", "google.genai", "google.genai.types", "google.genai.errors",
