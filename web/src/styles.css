@@ -278,12 +278,46 @@ a:focus-visible {
 
 .workspace-main {
   position: relative;
+  isolation: isolate;
   display: flex;
   min-width: 0;
   flex: 1;
   flex-direction: column;
   background: var(--canvas);
 }
+
+/* The grid stays still. Only the light behind its perforations moves. */
+.chat-dot-field {
+  --dot-tone: 48 62 79;
+  --dot-base: .045;
+  --dot-glint: .095;
+  --dot-mask: radial-gradient(circle, black .8px, rgb(0 0 0 / .55) 1.3px, transparent 2px) 0 0 / 21px 21px repeat;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background: rgb(var(--dot-tone) / var(--dot-base));
+  -webkit-mask: var(--dot-mask);
+  mask: var(--dot-mask);
+}
+.chat-dot-field::before {
+  content: '';
+  position: absolute;
+  inset: -22%;
+  background: repeating-radial-gradient(ellipse at 5% 120%, transparent 0% 9%, rgb(var(--dot-tone) / var(--dot-glint)) 22%, transparent 36% 49%);
+}
+.chat-dot-field.is-reading { opacity: .65; }
+html[data-theme='dark'] .chat-dot-field { --dot-tone: 195 211 222; --dot-base: .045; --dot-glint: .09; }
+@media (prefers-reduced-motion: no-preference) {
+  .chat-dot-field::before { animation: chat-dot-light 24s ease-in-out infinite alternate; }
+}
+@keyframes chat-dot-light {
+  0% { transform: translate(-7%, 3%) rotate(-4deg); }
+  55% { transform: translate(1%, -4%) rotate(1deg); }
+  100% { transform: translate(8%, 0) rotate(5deg); }
+}
+@media (forced-colors: active), print { .chat-dot-field { display: none; } }
 
 .workspace-utility-bar {
   position: absolute;

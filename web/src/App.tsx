@@ -326,6 +326,7 @@ export default function App() {
       />
 
       <main className="workspace-main">
+        {workspaceView === 'workspace' && <div aria-hidden="true" className={'chat-dot-field' + (hasConversation ? ' is-reading' : '')}/>}
         {workspaceView === 'workspace' ? (
           <div className="workspace-utility-bar">
             <button className="icon-button mobile-only" onClick={() => setMobileSidebarOpen(true)} aria-label="Open navigation">
