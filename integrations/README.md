@@ -41,6 +41,15 @@ instead of `--text` for long input. For a different workspace, use `vimax cli --
 The delegated `cli agent` can read artifacts and draft text. To plan and edit with the general agent,
 use `vimax agent --session SESSION_ID --skills --once "Refine the planned shot prompts."`.
 
+## Project Bash tool
+
+On Linux, macOS or WSL with Bash installed, start a trusted workspace with
+`VIMAX_ENABLE_BASH=1 vimax web` (or set the same variable when starting the agent or TUI).
+The agent can then call `bash` to inspect local media with tools like `ffprobe` or prepare
+files in the selected project. No model-provider keys are passed in the subprocess environment.
+Commands run as your OS user, not in a sandbox: they can access other files and the network.
+The tool is off by default and independent of the legacy `VIMAX_ENABLE_RUN_SHELL` switch.
+
 ## Prompt skills
 
 The general agent can refine a shot after ViMax plans it: it discovers skill names and descriptions,

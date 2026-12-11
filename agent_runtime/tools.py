@@ -5,6 +5,8 @@ import glob
 import inspect
 import json
 import os
+import shutil
+import signal
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -361,16 +363,21 @@ def build_builtin_registry(workspace_root: str | Path, session_index: Any, adapt
         await asyncio.sleep(seconds)
         return ToolResult("sleep", True, f"Slept for {seconds:g}s")
 
+    def shell_policy(name: str, command: str) -> ToolResult | None:
+        flag = "VIMAX_ENABLE_BASH" if name == "bash" else "VIMAX_ENABLE_RUN_SHELL"
+        if os.environ.get(flag) != "1":
+            return ToolResult(name, False, f"{name} is disabled by default. Set {flag}=1 to enable it.", {"error_type": "disabled"})
+        denied_tokens = ["rm ", "rm -", "sudo", "chmod", "chown", "mkfs", "dd ", ":(){", "curl ", "wget ", "ssh ", "printenv", "env", "export"]
+        if any(token in command.lower() for token in denied_tokens):
+            return ToolResult(name, False, f"Command rejected by {name} policy.", {"error_type": "command_rejected"})
+        return None
+
     async def run_shell(args: dict[str, Any], runtime: ToolRuntimeContext | None = None) -> ToolResult:
-        if os.environ.get("VIMAX_ENABLE_RUN_SHELL") != "1":
-            return ToolResult("run_shell", False, "run_shell is disabled by default. Set VIMAX_ENABLE_RUN_SHELL=1 to enable bounded shell commands.", {"error_type": "disabled"})
         command = str(args["command"]).strip()
+        if (error := shell_policy("run_shell", command)) is not None:
+            return error
         timeout_seconds = min(max(int(args.get("timeout_seconds", 30)), 1), 120)
         output_limit = min(max(int(args.get("output_limit", 20000)), 1000), 50000)
-        denied_tokens = ["rm ", "rm -", "sudo", "chmod", "chown", "mkfs", "dd ", ":(){", "curl ", "wget ", "ssh ", "printenv", "env", "export"]
-        lowered = command.lower()
-        if any(token in lowered for token in denied_tokens):
-            return ToolResult("run_shell", False, "Command rejected by run_shell policy.", {"error_type": "command_rejected"})
         if runtime:
             runtime.emit_progress("Starting shell command", stage="starting", metadata={"command": command, "timeout_seconds": timeout_seconds})
         proc = await asyncio.create_subprocess_shell(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -390,6 +397,61 @@ def build_builtin_registry(workspace_root: str | Path, session_index: Any, adapt
             content = content[:output_limit] + "\n...[truncated]"
         return ToolResult("run_shell", proc.returncode == 0, content, {"returncode": proc.returncode, "truncated": truncated})
 
+    async def bash(args: dict[str, Any], runtime: ToolRuntimeContext | None = None) -> ToolResult:
+        command = str(args["command"]).strip()
+        if (error := shell_policy("bash", command)) is not None:
+            return error
+        binary = shutil.which("bash", path=os.defpath) if os.name == "posix" else None
+        if not binary:
+            return ToolResult("bash", False, "Bash requires a POSIX host with Bash installed (or WSL).", {"error_type": "unavailable"})
+        session = session_index.active()
+        if not session:
+            return ToolResult("bash", False, "Select a project before running Bash.", {"error_type": "no_session"})
+        cwd = session_index.working_dir(session["session_id"])
+        timeout = min(max(int(args.get("timeout_seconds", 30)), 1), 120)
+        limit = min(max(int(args.get("output_limit", 20000)), 1000), 50000)
+        proc = await asyncio.create_subprocess_exec(
+            binary, "--noprofile", "--norc", "-c", command, cwd=cwd,
+            env={"PATH": os.defpath, "HOME": str(cwd), "LANG": "C.UTF-8"},
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
+        )
+        output = bytearray()
+        truncated = False
+
+        async def collect() -> None:
+            nonlocal truncated
+            while chunk := await proc.stdout.read(8192):
+                room = limit - len(output)
+                truncated |= len(chunk) > room
+                output.extend(chunk[:room])
+            await proc.wait()
+
+        reader = asyncio.create_task(collect())
+        try:
+            async with asyncio.timeout(timeout):
+                while not reader.done():
+                    if runtime and runtime.is_cancelled():
+                        return ToolResult("bash", False, "Bash command stopped.", {"cancelled": True})
+                    await asyncio.wait({reader}, timeout=0.1 if runtime and runtime.cancel_event else None)
+                await reader
+        except TimeoutError:
+            return ToolResult("bash", False, f"Command timed out after {timeout}s", {"error_type": "timeout"})
+        finally:
+            # Pipelines and background jobs share this group. Do not leave them running after a turn.
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            if not reader.done():
+                # A detached process could outlive the process group and hold its output pipe open.
+                try:
+                    await asyncio.wait_for(reader, timeout=1)
+                except TimeoutError:
+                    pass
+        content = output.decode(errors="replace") + ("\n...[truncated]" if truncated else "")
+        return ToolResult("bash", proc.returncode == 0, content, {"returncode": proc.returncode, "truncated": truncated})
+
+    shell_schema = {"command": ToolArgumentSchema(str, True), "timeout_seconds": ToolArgumentSchema(int, False, 30), "output_limit": ToolArgumentSchema(int, False, 20000)}
     specs = [
         ToolSpec("read_file", "Read a UTF-8 text file inside the workspace. Also resolves virtual legacy session paths like .vimax/logs/<session>.log.", read_file, schema={"path": ToolArgumentSchema(str, True)}, concurrency_safe=True),
         ToolSpec("read_json", "Read and parse a JSON file inside the workspace. Also resolves virtual legacy session paths like .working_dir/<session>/session.json.", read_json, schema={"path": ToolArgumentSchema(str, True)}, concurrency_safe=True),
@@ -403,7 +465,8 @@ def build_builtin_registry(workspace_root: str | Path, session_index: Any, adapt
         ToolSpec("todo_read", "Read short-term todo items from .vimax/todo.json. This is not a task or team system.", todo_read, schema={}, concurrency_safe=True),
         ToolSpec("todo_write", "Replace short-term todo items in .vimax/todo.json. Items require content and may use pending, in_progress, or completed status.", todo_write, schema={"items": ToolArgumentSchema(list, True)}),
         ToolSpec("sleep", "Wait for a bounded number of seconds.", sleep_tool, schema={"seconds": ToolArgumentSchema(int, False, 0)}, concurrency_safe=True),
-        ToolSpec("run_shell", "Run a bounded shell command in the workspace. Disabled unless VIMAX_ENABLE_RUN_SHELL=1; rejects dangerous commands, enforces timeout, and truncates output.", run_shell, schema={"command": ToolArgumentSchema(str, True), "timeout_seconds": ToolArgumentSchema(int, False, 30), "output_limit": ToolArgumentSchema(int, False, 20000)}),
+        ToolSpec("run_shell", "Run a command in the workspace using the system shell. Disabled unless VIMAX_ENABLE_RUN_SHELL=1; enforces timeout and truncates output.", run_shell, schema=shell_schema),
+        ToolSpec("bash", "Run a non-interactive Bash command in the active project directory, e.g. to inspect media or prepare local files. Requires VIMAX_ENABLE_BASH=1. Returns combined stdout/stderr and exit status.", bash, schema=shell_schema),
     ]
     for spec in adapter_specs or []:
         specs.append(spec)

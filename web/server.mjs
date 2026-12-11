@@ -411,7 +411,9 @@ function stopAgent(reason) {
   opening?.reject(new Error(`Agent stopped: ${reason}`));
   opening = pending = null;
   rejectUnacknowledgedSteers();
-  child.kill('SIGTERM');
+  child.stdin.end();
+  // asyncio.run handles SIGINT by cancelling tasks so the Bash tool can reap its process group.
+  child.kill(process.platform !== 'win32' && process.env.VIMAX_ENABLE_BASH === '1' ? 'SIGINT' : 'SIGTERM');
   const message = reason === 'switch'
     ? 'Switching workspace'
     : reason === 'config'

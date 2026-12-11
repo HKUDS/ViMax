@@ -1,8 +1,11 @@
 import asyncio
 import json
+import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -44,6 +47,49 @@ class ToolRegistryTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(record.result.ok)
             self.assertEqual(record.result.metadata["error_type"], "disabled")
 
+
+    async def test_bash_has_separate_opt_in_and_requires_a_selected_project(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = build_builtin_registry(tmp, SessionIndex(tmp))
+            self.assertIn("bash", [t["function"]["name"] for t in registry.list_function_tools()])
+            with patch.dict(os.environ, {"VIMAX_ENABLE_BASH": "", "VIMAX_ENABLE_RUN_SHELL": "1"}):
+                self.assertEqual((await registry.execute("bash", {"command": "pwd"})).metadata["error_type"], "disabled")
+            with patch.dict(os.environ, {"VIMAX_ENABLE_BASH": "1", "VIMAX_ENABLE_RUN_SHELL": ""}):
+                self.assertEqual((await registry.execute("run_shell", {"command": "pwd"})).metadata["error_type"], "disabled")
+                self.assertIn((await registry.execute("bash", {"command": "pwd"})).metadata["error_type"], {"no_session", "unavailable"})
+                self.assertEqual((await registry.execute("bash", {"command": "printenv"})).metadata["error_type"], "command_rejected")
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash", path=os.defpath), "requires Bash")
+    async def test_bash_uses_project_directory_real_bash_and_clean_environment(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"VIMAX_ENABLE_BASH": "1", "VIMAX_TEST_SECRET": "not-for-shell"}):
+            index = SessionIndex(tmp)
+            index.create(session_id="local-film")
+            registry = build_builtin_registry(tmp, index)
+            result = await registry.execute("bash", {"command": 'shots=(intro ending); [[ -n "$BASH_VERSION" && -z "$VIMAX_TEST_SECRET" ]] && printf "%s" "${shots[1]}" > notes.txt'})
+            self.assertTrue(result.ok, result.content)
+            self.assertEqual((index.working_dir("local-film") / "notes.txt").read_text(), "ending")
+            failed = await registry.execute("bash", {"command": "printf '%02000d' 0 >&2; exit 7", "output_limit": 1000})
+            self.assertFalse(failed.ok)
+            self.assertEqual(failed.metadata, {"returncode": 7, "truncated": True})
+            self.assertEqual(failed.content, "0" * 1000 + "\n...[truncated]")
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash", path=os.defpath), "requires Bash")
+    async def test_bash_respects_timeout_and_turn_stop(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"VIMAX_ENABLE_BASH": "1"}):
+            index = SessionIndex(tmp)
+            index.create(session_id="local-film")
+            registry = build_builtin_registry(tmp, index)
+            timed = await asyncio.wait_for(registry.execute("bash", {"command": "sleep 15 & wait", "timeout_seconds": 1}), 4)
+            self.assertEqual(timed.metadata["error_type"], "timeout")
+            control = TurnControl()
+            task = asyncio.create_task(ToolExecutor(registry, index).execute(
+                ToolCall("bash", {"command": "printf ready > ready; sleep 15 & wait"}), control))
+            async with asyncio.timeout(3):
+                while not (index.working_dir("local-film") / "ready").exists():
+                    await asyncio.sleep(.02)
+            control.cancel("user stop")
+            stopped = await asyncio.wait_for(task, 3)
+            self.assertTrue(stopped.result.metadata["cancelled"])
 
     async def test_todo_read_returns_empty_items_by_default(self):
         with tempfile.TemporaryDirectory() as tmp:

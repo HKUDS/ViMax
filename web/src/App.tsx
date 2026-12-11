@@ -629,7 +629,7 @@ function ActivityToolIcon({tool}: {tool?: string}) {
   if (name === 'search_text') return <Search {...props} />;
   if (name.startsWith('memory_')) return <Brain {...props} />;
   if (name.startsWith('todo_')) return <ListChecks {...props} />;
-  if (name === 'run_shell') return <Terminal {...props} />;
+  if (name === 'run_shell' || name === 'bash') return <Terminal {...props} />;
   if (name === 'sleep') return <Clock3 {...props} />;
   return <Wrench {...props} />;
 }
@@ -641,7 +641,7 @@ function activityToolKind(tool?: string) {
   if (name === 'view_image' || name.includes('image')) return 'image';
   if (name.startsWith('memory_')) return 'memory';
   if (name.startsWith('todo_')) return 'todo';
-  if (name === 'run_shell') return 'shell';
+  if (name === 'run_shell' || name === 'bash') return 'shell';
   if (name === 'sleep') return 'time';
   return 'file';
 }
