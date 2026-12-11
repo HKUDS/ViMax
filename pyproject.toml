@@ -68,12 +68,13 @@ web = "vimax_package/app/web"
 [tool.hatch.build.targets.wheel.force-include]
 "main_agent.py" = "vimax_package/app/main_agent.py"
 "main_mcp.py" = "vimax_package/app/main_mcp.py"
+"main_cli.py" = "vimax_package/app/main_cli.py"
 
 [tool.hatch.build.targets.sdist]
 only-include = [
     "pyproject.toml", "readme.md", "README_ZH.md", "LICENSE", "cli_entrypoints",
     "agent_runtime", "agents", "interfaces", "pipelines", "tools", "utils",
-    "main_agent.py", "main_mcp.py", "prompts/agent.md", "prompts/workflow.md",
+    "main_agent.py", "main_mcp.py", "main_cli.py", "prompts/agent.md", "prompts/workflow.md",
     "configs/agent.example.yaml", "assets/vimax.png", "ui", "web",
     "integrations", ".agents/plugins/marketplace.json",
 ]

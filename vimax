@@ -12,6 +12,8 @@ ROOT="$(cd -P "$(dirname "$SOURCE")" && pwd)"
 usage() {
   cat <<EOF
 Usage:
+  vimax cli --help                  Use ViMax jobs from scripts or other agents
+  vimax agent --help                Run the general ViMax agent
   vimax tui                         Resume the current active session
   vimax tui new                     Create and activate a new empty session
   vimax tui resume                  Resume the current active session
@@ -32,6 +34,12 @@ command="$1"
 shift
 
 case "$command" in
+  cli|agent)
+    entry="$ROOT/main_${command}.py"
+    if [[ -n "${VIMAX_PYTHON_CMD:-}" ]]; then exec "$VIMAX_PYTHON_CMD" "$entry" "$@"; fi
+    if [[ -x "$ROOT/.venv/bin/python" ]]; then exec "$ROOT/.venv/bin/python" "$entry" "$@"; fi
+    exec uv run --project "$ROOT" python "$entry" "$@"
+    ;;
   web)
     web_mode="${1:-dev}"
     if [[ "$web_mode" == "start" ]]; then

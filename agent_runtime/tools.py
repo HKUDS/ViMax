@@ -88,6 +88,9 @@ class ToolRegistry:
         for alias in spec.aliases:
             self._aliases[alias] = spec.name
 
+    def extended(self, specs: list[ToolSpec]) -> ToolRegistry:
+        return ToolRegistry([*self._specs.values(), *specs])
+
     def list_tools(self) -> list[dict[str, str]]:
         return sorted([{"name": spec.name, "description": spec.description, "permission_mode": spec.permission_mode} for spec in self._specs.values()], key=lambda item: item["name"])
 

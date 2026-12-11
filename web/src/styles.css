@@ -993,6 +993,24 @@ html[data-theme='dark'] .chat-dot-field { --dot-tone: 195 211 222; --dot-base: .
 .model-apply { justify-self: end; padding-inline: 12px; cursor: pointer; }
 .model-apply:disabled { opacity: .45; cursor: default; }
 .model-options [role='alert'] { color: var(--red); }
+.composer-skills { display: inline-flex; align-items: center; }
+.skills-toggle { padding-inline: 4px; }
+.skills-toggle i { position: relative; width: 23px; height: 14px; border-radius: 8px; background: var(--line-strong); }
+.skills-toggle i::after { content: ''; position: absolute; inset: 2px auto auto 2px; width: 10px; height: 10px;
+  border-radius: 50%; background: var(--surface); }
+.skills-toggle[aria-checked=true] i { background: var(--ink); }
+.skills-toggle[aria-checked=true] i::after { left: 11px; }
+.skills-browse { padding-inline: 2px; }
+.skill-options header, .skill-options article { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.skill-options article { border-top: 1px solid var(--line); padding-top: 8px; overflow-wrap: anywhere; }
+.skill-options small { margin-left: auto; color: var(--muted); }
+.skill-options p { flex-basis: 100%; margin: 0; line-height: 1.5; }
+.story-reader { max-width: 76ch; margin: 0 auto; }
+.story-reader details + details { border-top: 1px solid var(--line); }
+.story-reader section { padding-inline: 6px; }
+.story-reader section h3 { font-size: 14px; }
+.story-reader section p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.65; }
+@media (max-width: 480px) { .skills-toggle span { display: none; } }
 
 .settings-view {
   min-height: 0;

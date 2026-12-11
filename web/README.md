@@ -4,7 +4,9 @@ The Web workspace uses the existing ViMax agent loop and JSONL event stream. It 
 
 New workspaces use OpenRouter for chat, images, video, embeddings and reranking. Set your keys in Settings or the environment. An existing private configuration is not migrated.
 
-Open **Artifacts** at the top right of the workspace. In **Storyboard**, select a tile in the project overview to jump to its shot. The cast and their portraits follow the overview, then the shots from every scene in order. Dots mark a keyframe or clip currently being generated. **Files** includes project documents, uploads and renders. **Shot Graph** maps camera dependencies and selected frame references across the project; select a shot to inspect it. Use the expand arrows for a full-window view.
+Open **Artifacts** at the top right of the workspace. **Story** opens first with expandable narrative text, including the screenplay and any novel synopsis. In **Storyboard**, select a tile in the project overview to jump to its shot. The cast and their portraits follow the overview, then the shots from every scene in order. Dots mark a keyframe or clip currently being generated. **Files** includes project documents, uploads and renders. **Shot Graph** maps camera dependencies and selected frame references across the project; select a shot to inspect it. Use the expand arrows for a full-window view.
+
+The **Skills** switch in the composer enables optional [prompt skills](../integrations/README.md#prompt-skills) for future turns across workspace chats. Use the chevron to browse without enabling them.
 
 Open a shot description or frame prompt and choose **Edit** to change its text. Saving does not start a render. **Regenerate** under a keyframe or clip replaces just that asset after generation succeeds; other shots and previously exported movies are unchanged.
 

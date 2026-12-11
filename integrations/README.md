@@ -23,6 +23,46 @@ claude mcp add --transport stdio vimax -- vimax mcp --workspace /path/to/workspa
 
 If the client cannot find `vimax`, use the absolute path returned by `command -v vimax`.
 
+## Use the CLI instead
+
+The CLI does not require an MCP server or the MCP extra. From an initialized workspace:
+
+```bash
+vimax cli plan idea2video --text "A lighthouse keeper finds a letter." --confirm
+vimax cli status --job JOB_ID
+vimax cli status --session SESSION_ID
+vimax cli render --session SESSION_ID --confirm
+vimax cli agent --session SESSION_ID --prompt "Review the screenplay." --skills
+```
+
+Each command writes JSON. Start commands return a job ID; polling never starts a new job.
+Planning and paid rendering require separate approval. Use `--file script.txt` or `--file -`
+instead of `--text` for long input. For a different workspace, use `vimax cli --workspace PATH …`.
+The delegated `cli agent` can read artifacts and draft text. To plan and edit with the general agent,
+use `vimax agent --session SESSION_ID --skills --once "Refine the planned shot prompts."`.
+
+## Prompt skills
+
+The general agent can refine a shot after ViMax plans it: it discovers skill names and descriptions,
+loads matching instructions, and edits existing frame or motion prompts. Loading a skill does not
+replace the planner or authorize rendering. The Web composer switch is off by default and shared
+by all chats in the workspace. CLI agent runs opt in independently with `--skills`.
+
+Use `vimax cli skills` to list skills or `vimax cli skills material-light` to read one.
+To add a skill for every project in the workspace, create `.vimax/skills/<name>/SKILL.md`:
+
+```markdown
+---
+name: soft-daylight
+description: Refine keyframe prompts for naturally lit interiors.
+---
+Use the scene's existing window to specify light direction and one visible shadow edge.
+Preserve the planned subjects, camera position, and time of day.
+```
+
+Workspace skills override built-ins with the same name. The catalog is rediscovered on each enabled
+turn. Skill files provide text guidance; the loader does not install dependencies or execute scripts.
+
 ## Or load the plugin
 
 - **Codex:** install ViMax from the repository marketplace in the Plugins directory. From the repository root, the CLI equivalent is `codex plugin marketplace add "$PWD"`, then `codex plugin add vimax@vimax-local`. Start a new session after installing.

@@ -12,6 +12,14 @@ export async function getAgentConfig() {
   return request<AgentConfig>('/api/config');
 }
 
+export type SkillInfo = {name: string; description: string; source: string};
+export function getSkills(catalog = false) {
+  return request<{enabled: boolean; skills?: SkillInfo[]}>('/api/skills' + (catalog ? '?catalog=1' : ''));
+}
+export function setSkillsEnabled(enabled: boolean) {
+  return request<{enabled: boolean}>('/api/skills', {method: 'PUT', body: JSON.stringify({enabled})});
+}
+
 export async function saveAgentConfig(config: {sections: Partial<Record<keyof AgentConfig['sections'], Partial<AgentConfig['sections']['llm']>>>}) {
   return request<AgentConfig>('/api/config', {method: 'PUT', body: JSON.stringify(config)});
 }

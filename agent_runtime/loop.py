@@ -40,11 +40,18 @@ class AgentLoop:
         self.session_index.update_compaction(session["session_id"], _compaction_record(result))
         return f"Compacted context {result.estimated_tokens_before} -> {result.estimated_tokens_after} ({result.mode})."
 
-    async def stream_events(self, user_input: str, *, steering: list[str] | None = None) -> AsyncIterator[dict[str, Any]]:
+    async def stream_events(self, user_input: str, *, steering: list[str] | None = None, skills: bool = False) -> AsyncIterator[dict[str, Any]]:
         control = TurnControl()
         yield {"type": "turn", "turn_id": control.turn_id, "turn": {"id": control.turn_id}}
-        tool_schemas = self.tool_registry.list_function_tools()
-        parts = self.prompt_builder.build_parts(user_input)
+        registry, executor, extra_parts = self.tool_registry, self.tool_executor, []
+        if skills:
+            from .skills import turn_skills
+            catalog, specs = turn_skills(self.session_index, can_edit=bool(registry.get_spec("vimax_narrative_planning")))
+            extra_parts = [catalog]
+            registry = registry.extended(specs)
+            executor = ToolExecutor(registry, self.session_index)
+        tool_schemas = registry.list_function_tools()
+        parts = [*self.prompt_builder.build_parts(user_input), *extra_parts]
         system = "\n\n".join(f"## {part.title}\n{part.body}" for part in parts if part.id != "request.user")
         if self.context_compactor.should_preflight_compact(
             [*self.history, {"role": "user", "content": user_input}],
@@ -53,7 +60,7 @@ class AgentLoop:
         ):
             yield {"type": "status", "turn_id": control.turn_id, "phase": "compact", "message": "Compacting context before sampling"}
             await self.compact_history(reason="token-pressure")
-            parts = self.prompt_builder.build_parts(user_input)
+            parts = [*self.prompt_builder.build_parts(user_input), *extra_parts]
             system = "\n\n".join(f"## {part.title}\n{part.body}" for part in parts if part.id != "request.user")
         yield {"type": "prompt_trace", "turn_id": control.turn_id, "prompt_trace": self.prompt_builder.trace(parts)}
         runtime_messages: list[dict[str, Any]] = [{"role": "system", "content": system}, *self.history, {"role": "user", "content": user_input}]
@@ -119,7 +126,7 @@ class AgentLoop:
                 def on_progress(event: dict[str, Any]) -> None:
                     progress_queue.put_nowait(event)
 
-                task = asyncio.create_task(self.tool_executor.execute(call, control, progress_callback=on_progress))
+                task = asyncio.create_task(executor.execute(call, control, progress_callback=on_progress))
                 while not task.done():
                     try:
                         yield await asyncio.wait_for(progress_queue.get(), timeout=0.1)

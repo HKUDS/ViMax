@@ -108,7 +108,7 @@ vimax init
 
 按[模型配置指南](docs/models.zh-CN.md)填写 `configs/agent.local.yaml`，然后在项目目录运行 `vimax agent`。会话和生成文件都保存在该目录中。
 
-如需在 Codex 或 Claude Code 中使用 ViMax，请参阅 [MCP 与插件配置指南](integrations/README.md)。
+如需从脚本、Codex 或 Claude Code 使用 ViMax，请参阅 [CLI、MCP、插件与提示词技能指南](integrations/README.md)。
 
 <details>
 <summary>模型配置与关键帧筛选</summary>

@@ -22,6 +22,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--new-session", action="store_true", help="Create and activate a new empty session before the run starts.")
     parser.add_argument("--new-session-name", default="", help="Display name for a newly created session.")
     parser.add_argument("--jsonl", action="store_true", help="Print one JSON event per line.")
+    parser.add_argument("--skills", action="store_true", help="Discover optional workspace prompt skills for this run.")
     parser.add_argument("--once", default="", help="Run a single prompt and exit. If omitted and stdin is not a TTY, stdin is consumed as one prompt.")
     parser.add_argument("--stdin-repl", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--web-bridge", action="store_true", help=argparse.SUPPRESS)
@@ -100,7 +101,7 @@ def prompt_inputs(args: argparse.Namespace) -> Iterable[str]:
             yield user_input.strip()
 
 
-async def run_prompt(runtime, text, emit, *, steering=None):
+async def run_prompt(runtime, text, emit, *, steering=None, skills=False):
     turn_id = f"turn-{uuid4().hex[:12]}"
     try:
         if text == "/compact":
@@ -112,6 +113,8 @@ async def run_prompt(runtime, text, emit, *, steering=None):
             emit({"type": "session", "turn_id": turn_id, "session": runtime.session_index.snapshot()})
             return
         options = {} if steering is None else {"steering": steering}
+        if skills:
+            options["skills"] = True
         async for event in runtime.stream_events(text, **options):
             turn_id = event.get("turn_id", turn_id)
             emit(event)
@@ -167,7 +170,7 @@ async def web_repl(runtime, readline, emit):
                     continue
             steerable = frame["text"] != "/compact"
             steering = []
-            active = asyncio.create_task(run_prompt(runtime, frame["text"], publish, steering=steering))
+            active = asyncio.create_task(run_prompt(runtime, frame["text"], publish, steering=steering, skills=frame.get("skills") is True))
     if active is not None:
         await active
 
@@ -209,7 +212,7 @@ async def amain(argv: list[str] | None = None) -> int:
         await web_repl(runtime, lambda: asyncio.to_thread(sys.stdin.readline), emit)
     else:
         for user_input in prompt_inputs(args):
-            await run_prompt(runtime, user_input, emit)
+            await run_prompt(runtime, user_input, emit, skills=args.skills)
     return 0
 
 

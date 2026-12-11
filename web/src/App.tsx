@@ -34,6 +34,7 @@ import {ProjectArtifactsPanel} from './ArtifactViews';
 import {ShotActions} from './ShotControls';
 import {runShotAction} from './api';
 import {ComposerModels} from './ComposerModels';
+import {ComposerSkills} from './ComposerSkills';
 import {ResizablePanel} from './ResizablePanel';
 import {applyAgentEvent, composeAgentPrompt, createChatState, humanize} from './events';
 import {matchingSlashCommands, shouldShowSlashCommands, type SlashCommandMatch} from './slashCommands';
@@ -456,6 +457,7 @@ export default function App() {
               </button>
               <ComposerModels busy={chat.busy} ratio={draftRatio ?? storedRatio} ratioLocked={ratioLocked}
                 onRatio={setDraftRatio} onNewProject={openNewProjectDialog} />
+              <ComposerSkills busy={chat.busy}/>
               <div className="composer-spacer" />
               {chat.busy && (
                 <button className="send-button stop" onClick={() => void stop()} aria-label="Stop generation" title="Stop generation"><Pause size={17} /></button>

@@ -1,6 +1,6 @@
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -52,6 +52,7 @@ it('keeps a live turn across reconnect, project inspection and interrupted media
   expect((await post('/api/agent/start', a)).status).toBe(200);
   expect((await post('/api/messages', {...a, text: 'plan a film'})).status).toBe(202);
   await expect.poll(async () => (await snapshot('alpha')).live?.events.at(-1)?.type).toBe('tool_progress');
+  expect(await readFile(path.join(root,'.working_dir/alpha/skills-flag'),'utf8')).toBe('false');
   const other = await snapshot('beta');
   expect(other.live).toBeNull();
   expect(other.messages).toEqual([]);
@@ -106,4 +107,15 @@ it('saves edited shot prose, rejects stale and cross-origin writes', async () =>
   expect((await shotAction(edit)).status).toBe(200);
   expect(await (await fetch(base + '/api/artifact?session=beta&path=' + shot + '/' + file)).json()).toEqual({motion_desc: 'Hold'});
   expect((await shotAction(edit)).status).toBe(422);
+});
+
+it('applies the shared skills preference to the next prompt, not to the preceding turn', async () => {
+  const set = (enabled) => fetch(base + '/api/skills', {method: 'PUT', headers: {'content-type':'application/json'}, body: JSON.stringify({enabled})});
+  expect(await (await fetch(base + '/api/skills')).json()).toEqual({enabled:false});
+  expect((await set(true)).status).toBe(200);
+  expect((await post('/api/agent/start',{sessionId:'beta'})).status).toBe(200);
+  expect((await post('/api/messages',{sessionId:'beta',text:'Draft lighting cues'})).status).toBe(202);
+  await expect.poll(async () => readFile(path.join(root,'.working_dir/beta/skills-flag'),'utf8').catch(()=>null)).toBe('true');
+  expect(await readFile(path.join(root,'.working_dir/alpha/skills-flag'),'utf8')).toBe('false');
+  expect((await set(false)).status).toBe(200);
 });

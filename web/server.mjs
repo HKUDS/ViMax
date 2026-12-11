@@ -1,10 +1,11 @@
 import {createReadStream, existsSync} from 'node:fs';
-import {open, readFile} from 'node:fs/promises';
+import {mkdir, open, readFile, rename, writeFile} from 'node:fs/promises';
 import {pipeline} from 'node:stream/promises';
 import {createServer} from 'node:http';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
-import {spawn} from 'node:child_process';
+import {execFile, spawn} from 'node:child_process';
+import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {readAgentConfig, saveAgentConfig} from './config-store.mjs';
 import {
@@ -20,6 +21,15 @@ import {
 
 const webRoot = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(process.env.VIMAX_WORKSPACE_ROOT || path.resolve(webRoot, '..'));
+const skillPreference = path.join(repoRoot, '.vimax', 'web-skills.json');
+const execFileAsync = promisify(execFile);
+const packagedCli = path.join(path.dirname(process.env.VIMAX_AGENT_ENTRY || ''), 'main_cli.py');
+const cliEntry = path.isAbsolute(packagedCli) && existsSync(packagedCli) ? packagedCli : path.resolve(webRoot, '../main_cli.py');
+
+async function skillsEnabled() {
+  try { return JSON.parse(await readFile(skillPreference, 'utf8')).enabled === true; }
+  catch (err) { if (err.code === 'ENOENT') return false; throw err; }
+}
 const isDev = process.argv.includes('--dev');
 const host = process.env.VIMAX_WEB_HOST || '127.0.0.1';
 const port = Number(process.env.VIMAX_WEB_PORT || 4173);
@@ -49,6 +59,26 @@ const server = createServer(async (request, response) => {
     }
     if (url.pathname === '/api/sessions' && request.method === 'GET') {
       return sendJson(response, 200, await readSessionState(repoRoot));
+    }
+    if (url.pathname === '/api/skills' && request.method === 'GET') {
+      const enabled = await skillsEnabled();
+      if (!url.searchParams.has('catalog')) return sendJson(response, 200, {enabled});
+      const {command, args} = pythonCommand();
+      const {stdout} = await execFileAsync(command, [...args, cliEntry, '--workspace', repoRoot, 'skills'], {
+        cwd: repoRoot, timeout: 15_000, maxBuffer: 1024 * 1024,
+      });
+      return sendJson(response, 200, {enabled, ...JSON.parse(stdout)});
+    }
+    if (url.pathname === '/api/skills' && request.method === 'PUT') {
+      if (!request.headers['content-type']?.startsWith('application/json') ||
+          (request.headers.origin && request.headers.origin !== url.origin)) return sendJson(response, 403, {error: 'Expected same-origin JSON.'});
+      const {enabled} = JSON.parse((await readBinaryBody(request, 1024)).toString());
+      if (typeof enabled !== 'boolean') return sendJson(response, 400, {error: 'Expected enabled to be true or false.'});
+      await mkdir(path.dirname(skillPreference), {recursive: true});
+      const temp = skillPreference + '.' + randomUUID() + '.tmp';
+      await writeFile(temp, JSON.stringify({enabled}), {mode: 0o600, flag: 'wx'});
+      await rename(temp, skillPreference);
+      return sendJson(response, 200, {enabled});
     }
     if (url.pathname === '/api/config' && request.method === 'GET') {
       return sendJson(response, 200, await readAgentConfig(repoRoot));
@@ -144,13 +174,14 @@ const server = createServer(async (request, response) => {
         if (!await accepted) return sendJson(response, 409, {error: 'The agent can no longer accept guidance for this turn.'});
         return sendJson(response, 202, {ok: true});
       }
+      const skills = await skillsEnabled();
       if (!body.sessionId || body.sessionId !== activeSessionId || savingConfig || opening || shotAction || !agentProcess?.stdin.writable || pending) {
         return sendJson(response, 409, {error: 'The project is busy or not connected'});
       }
       pending = {sessionId: activeSessionId, text: String(body.displayText || text), events: []};
       turnVersion++;
       broadcast({type: 'user_message', message: pending.text});
-      agentProcess.stdin.write(JSON.stringify({kind: 'prompt', text, configVersion, sessionId: activeSessionId, aspectRatio: body.aspectRatio}) + '\n');
+      agentProcess.stdin.write(JSON.stringify({kind: 'prompt', text, configVersion, sessionId: activeSessionId, aspectRatio: body.aspectRatio, skills}) + '\n');
       return sendJson(response, 202, {ok: true});
     }
     if (url.pathname === '/api/agent/stop' && request.method === 'POST') {

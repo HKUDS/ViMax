@@ -111,7 +111,7 @@ vimax init
 
 Follow the [model configuration guide](docs/models.md) to set up `configs/agent.local.yaml`, then run `vimax agent` in the project directory. Sessions and generated files stay in that directory.
 
-For Codex or Claude Code, see the [MCP and plugin setup guide](integrations/README.md).
+For scripts and other agents, see the [CLI, MCP, plugin and prompt skills guide](integrations/README.md).
 
 <details>
 <summary>Model configuration and keyframe selection</summary>

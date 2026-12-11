@@ -11,7 +11,7 @@ let running = false;
 let steering = [];
 const turn_id = 'test-turn';
 readline.createInterface({input: process.stdin}).on('line', async (line) => {
-  const {kind, id, turnId, text} = JSON.parse(line);
+  const {kind, id, turnId, text, skills} = JSON.parse(line);
   if (kind === 'steer') {
     const accepted = running && turnId === turn_id;
     if (accepted) steering.push(text);
@@ -19,6 +19,7 @@ readline.createInterface({input: process.stdin}).on('line', async (line) => {
     return;
   }
   running = true;
+  await writeFile('.working_dir/' + sessionId + '/skills-flag', JSON.stringify(skills === true));
   steering = [];
   emit({type: 'turn', turn_id});
   emit({type: 'tool_start', turn_id, tool: {id: 'p', name: 'planning'}});

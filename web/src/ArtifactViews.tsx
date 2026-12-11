@@ -5,6 +5,8 @@ import {sceneLabel} from './shotDependencies';
 import {mediaUrl, useArtifactDocuments} from './useArtifactDocuments';
 import {ResizablePanel} from './ResizablePanel';
 import {RegenerateButton, ShotEditor} from './ShotControls';
+import {narrativeLabel, narrativeSections} from './narrative';
+import {BookOpen} from 'lucide-react';
 import {extractStoryboardPreviews, formatStructuredValue, friendlyArtifactTitle, friendlyFieldLabel,
   isArtifactPathField, isJsonArtifact, isJsonObject, isJsonPrimitive, isStoryboardArtifact,
   relatedVisualArtifacts, structuredRecordTitle} from './artifactPresentation';
@@ -16,14 +18,13 @@ const ShotGraph = lazy(() => import('./ShotGraph'));
 export function ProjectArtifactsPanel({open, artifacts, generating, onClose}: {
   open: boolean; artifacts: Artifact[]; generating: string[]; onClose: () => void;
 }) {
-  const [preferred, setPreferred] = useState<'storyboard' | 'files' | 'graph'>();
+  const [tab, setPreferred] = useState<'story' | 'storyboard' | 'files' | 'graph'>('story');
   const [preview, setPreview] = useState<Artifact>();
   const files = useMemo(() => artifacts.filter((a) => a.name.toLowerCase() !== 'render_status.json')
     .sort((a, b) => a.path.localeCompare(b.path, undefined, {numeric: true})), [artifacts]);
   const boards = files.filter(isStoryboardArtifact);
   const cast = useMemo(() => castGroups(files), [files]);
-  const tab = preferred ?? (boards.length || cast.length || !files.length ? 'storyboard' : 'files');
-  const {docs, errors, retry, loading} = useArtifactDocuments(!open || tab === 'files' ? [] : tab === 'graph'
+  const {docs, errors, retry, loading} = useArtifactDocuments(!open || tab === 'files' || tab === 'story' ? [] : tab === 'graph'
     ? files.filter(f => isStoryboardArtifact(f) || /\/(camera_tree|first_frame_selector_output|last_frame_selector_output)\.json$/.test(f.path)) : boards);
   const scenes = useMemo(() => files.filter(isStoryboardArtifact).map(board => ({
     board, shots: extractStoryboardPreviews(docs?.[board.path] ?? null, board.path).map(shot => {
@@ -67,15 +68,16 @@ export function ProjectArtifactsPanel({open, artifacts, generating, onClose}: {
         <button className="icon-button" onClick={onClose} aria-label="Close artifacts"><X size={17}/></button>
       </div></header>
       <div className="library-switch" role="group" aria-label="Artifact view">
+        <button aria-pressed={tab === 'story'} onClick={() => setPreferred('story')}><BookOpen size={15}/>Story</button>
         <button aria-pressed={tab === 'storyboard'} onClick={() => setPreferred('storyboard')}><GalleryHorizontalEnd size={15}/>Storyboard</button>
         <button aria-pressed={tab === 'files'} onClick={() => setPreferred('files')}><FolderOpen size={15}/>Files</button>
         <button aria-pressed={tab === 'graph'} onClick={() => setPreferred('graph')}><GitFork size={15}/>Shot Graph</button>
       </div>
-      {errors.length > 0 && tab !== 'files' && <div className="graph-summary" role="alert">Some files could not be read. <button onClick={retry}>Retry</button></div>}
+      {errors.length > 0 && (tab === 'graph' || tab === 'storyboard') && <div className="graph-summary" role="alert">Some files could not be read. <button onClick={retry}>Retry</button></div>}
       {tab === 'graph' ? <Suspense fallback={<p className="library-note">Loading graph…</p>}>
         <ShotGraph files={files} docs={docs} loading={loading}/>
       </Suspense> : <div className="library-scroll" key={tab}>
-        {tab === 'storyboard' ? <>
+        {tab === 'story' ? <StoryLibrary files={files}/> : tab === 'storyboard' ? <>
           {scenes.some(s => s.shots.length) && <nav className="contact-sheet" aria-label="Storyboard overview">
             <h2>Storyboard overview</h2><div className="contact-tiles">
               {scenes.flatMap(({board, shots}) => shots.map(shot => {
@@ -110,6 +112,31 @@ export function ProjectArtifactsPanel({open, artifacts, generating, onClose}: {
 
 function sceneName(file: Artifact) {
   return sceneLabel(file.path);
+}
+
+function StoryLibrary({files}: {files: Artifact[]}) {
+  const rank = (name: string) => ({Story: 0, Screenplay: 1, Synopsis: 2, Novel: 3}[name] ?? 4);
+  const narrative = files.flatMap(file => {
+    const label = narrativeLabel(file); return label ? [{file, label}] : [];
+  }).sort((a,b) => rank(a.label) - rank(b.label));
+  return narrative.length ? <div className="story-reader">{narrative.map(({file, label}, index) =>
+    <StorySection key={file.url} file={file} label={label} initial={index === 0}/>)}</div> :
+    <div className="library-empty"><BookOpen size={22}/>No story or script yet</div>;
+}
+
+function StorySection({file, label, initial}: {file: Artifact; label: string; initial: boolean}) {
+  const [open, setOpen] = useState(initial);
+  return <details open={open} className="library-document" onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary><BookOpen size={15}/><span>{label}</span><ChevronRight size={14}/></summary>
+    {open && <StoryText file={file}/>}</details>;
+}
+
+function StoryText({file}: {file: Artifact}) {
+  const doc = useDocument(file);
+  if (!doc || doc.error) return <p className="library-note">{doc?.error || 'Loading…'}</p>;
+  const sections = narrativeSections(doc.value ?? null);
+  return <>{sections.length ? sections.map((s, i) => <section key={i}>{s.heading && <h3>{s.heading}</h3>}<p>{s.text}</p></section>)
+    : <p className="library-note">No narrative text yet</p>}</>;
 }
 
 function useDocument(file: Artifact) {

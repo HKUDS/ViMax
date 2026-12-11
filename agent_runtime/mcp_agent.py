@@ -99,7 +99,7 @@ async def run_agent_turn(jobs: MCPJobs, state: dict[str, Any], request: dict[str
     failed = False
     answer = ""
     async with asyncio.timeout(120):
-        async for event in loop.stream_events(request["prompt"]):
+        async for event in loop.stream_events(request["prompt"], **({"skills": True} if request.get("skills") else {})):
             if event["type"] == "error":
                 failed = True
             elif event["type"] == "done":
