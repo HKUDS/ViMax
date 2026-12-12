@@ -259,11 +259,13 @@ class BestImageSelectorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len([block for block in messages[1].content if block["type"] == "image_url"]), 3)
 
     async def test_schema_wrapped_response_parses_without_resampling(self):
-        model = SimpleNamespace(ainvoke=AsyncMock(return_value=AIMessage(content='{"properties":{"best_image_index":1,"reason":"Aligned"}}')))
+        reply = 'On a 12" monitor: {"properties":{"best_image_index":1,"reason":"The card shows [red, ].",},}'
+        model = SimpleNamespace(ainvoke=AsyncMock(return_value=AIMessage(content=reply)))
         selector = BestImageSelector(chat_model=model)
         with patch("agents.best_image_selector.image_path_to_b64", return_value="data:image/png;base64,AA=="):
             response = await selector.select([], "scene", ["0.png", "1.png"])
         self.assertEqual(response.best_image_index, 1)
+        self.assertEqual(response.reason, "The card shows [red, ].")
         self.assertEqual(model.ainvoke.await_count, 1)
 
     async def test_invalid_index_fails_after_bounded_retries(self):
