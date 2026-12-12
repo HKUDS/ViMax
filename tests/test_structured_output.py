@@ -165,7 +165,7 @@ class StoryboardStructuredOutputPathsTests(unittest.IsolatedAsyncioTestCase):
         decomp = _sample_decomposition_payload()
         decomp["motion_desc"] = 'Zoom in on the code: const tags = ["cafe", ]; const props = {fps: 24, };'
         decomp_json = json.dumps(decomp).rstrip("}") + ",}"
-        decomp_reply = f'On a 12" monitor:\n```json\n{decomp_json}\n```'
+        decomp_reply = f'[Note] On a 12" monitor:\n```json\n{decomp_json}\n```'
 
         def reject_json_schema(schema, msgs, include_raw):
             raise _EndpointStatusError("response_format json_schema unsupported", 400)

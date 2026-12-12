@@ -6,12 +6,14 @@
 # and resampling burns LLM calls while often failing the same way again.
 # Wrap PydanticOutputParser so a parse failure retries locally with trailing
 # commas stripped before giving up.
+import json
 import re
 from typing import List
 
 from langchain_core.exceptions import OutputParserException
 from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.outputs import Generation
+from langchain_core.utils.json import parse_json_markdown, parse_partial_json
 
 # Consume escaped characters together so an escaped quote never ends a string.
 _JSON_TOKENS = re.compile(r'\\.|"|,(?=\s*[}\]])', re.DOTALL)
@@ -37,16 +39,21 @@ class TrailingCommaTolerantPydanticOutputParser(PydanticOutputParser):
     def parse_result(self, result: List[Generation], *, partial: bool = False):
         try:
             return super().parse_result(result, partial=partial)
-        except OutputParserException:
+        except OutputParserException as error:
             if not result:
                 raise
-            text = result[0].text
-            # In a fenced reply the introduction can contain unmatched quotation marks.
-            if not text.lstrip().startswith(("{", "[")):
-                fence = text.find("```")
-                if fence != -1:
-                    text = text[fence:]
-            cleaned_text = strip_trailing_commas(text)
-            if cleaned_text == text:
-                raise
-            return super().parse_result([Generation(text=cleaned_text)], partial=partial)
+
+            def parse_repaired(payload: str):
+                cleaned = strip_trailing_commas(payload)
+                if cleaned != payload:
+                    parsed = parse_partial_json(cleaned)
+                    if parsed is not None:
+                        return parsed
+                # Signal that LangChain should try the fenced JSON in a Markdown reply.
+                raise json.JSONDecodeError("No repairable JSON payload", payload, 0)
+
+            try:
+                parsed = parse_json_markdown(result[0].text, parser=parse_repaired)
+            except json.JSONDecodeError:
+                raise error
+            return self._parse_obj(parsed)
