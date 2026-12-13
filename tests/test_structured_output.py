@@ -162,7 +162,10 @@ class StoryboardStructuredOutputPathsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_storyboard_falls_back_to_prompt_parser_with_trailing_comma_tolerance(self):
         shot = _sample_shot_brief()
-        decomp_json = json.dumps(_sample_decomposition_payload()).rstrip("}") + ",}"
+        decomp = _sample_decomposition_payload()
+        decomp["motion_desc"] = 'Zoom in on the code: const tags = ["cafe", ]; const props = {fps: 24, };'
+        decomp_json = json.dumps(decomp).rstrip("}") + ",}"
+        decomp_reply = f'[Note] On a 12" monitor:\n```json\n{decomp_json}\n```'
 
         def reject_json_schema(schema, msgs, include_raw):
             raise _EndpointStatusError("response_format json_schema unsupported", 400)
@@ -172,7 +175,7 @@ class StoryboardStructuredOutputPathsTests(unittest.IsolatedAsyncioTestCase):
 
         def prompt_reply(msgs):
             if "decompose" in _system_text(msgs).lower() or "<VISUAL_DESC>" in str(msgs[-1]):
-                return AIMessage(content=decomp_json)
+                return AIMessage(content=decomp_reply)
             return AIMessage(content=json.dumps({"storyboard": [shot.model_dump()]}))
 
         model = _FakeStructuredChatModel(
@@ -186,7 +189,7 @@ class StoryboardStructuredOutputPathsTests(unittest.IsolatedAsyncioTestCase):
         shot_desc = await artist.decompose_visual_description(shot, [_sample_character()])
 
         self.assertEqual(storyboard, [shot])
-        self.assertEqual(shot_desc.motion_desc, _sample_decomposition_payload()["motion_desc"])
+        self.assertEqual(shot_desc.motion_desc, decomp["motion_desc"])
         self.assertEqual(
             [name for name, _ in model.calls],
             [

@@ -176,8 +176,8 @@ class BestImageSelector:
             response = parser.parse(raw)
         except OutputParserException:
             # Some gateways wrap values in a JSON-schema "properties" object.
-            text = strip_trailing_commas(raw)
-            obj, _ = json.JSONDecoder().raw_decode(text[text.index("{"):])
+            text = strip_trailing_commas(raw[raw.index("{"):])
+            obj, _ = json.JSONDecoder().raw_decode(text)
             if isinstance(obj, dict) and isinstance(obj.get("properties"), dict):
                 obj = obj["properties"]
             response = BestImageResponse.model_validate(obj)
