@@ -283,6 +283,16 @@ class StructuredOutputHelperTests(unittest.IsolatedAsyncioTestCase):
         result = await ainvoke_structured_output(model, _SampleSchema, lambda fmt: [("human", fmt)])
         self.assertEqual(result, _SampleSchema(name="scene", count=2))
 
+    async def test_prompt_fallback_preserves_valid_fenced_json_after_unmatched_quote(self):
+        expected = _SampleSchema(name='Display ["cafe", ] and {fps: 24, }', count=2)
+        reply = f'[Note] On a 12" monitor:\n```json\n{expected.model_dump_json()}\n```'
+        model = SimpleNamespace(ainvoke=AsyncMock(return_value=AIMessage(content=reply)))
+
+        result = await ainvoke_structured_output(model, _SampleSchema, lambda fmt: [("human", fmt)])
+
+        self.assertEqual(result, expected)
+        model.ainvoke.assert_awaited_once()
+
     async def test_rescues_include_raw_text_and_tool_call_payloads(self):
         model_text = _FakeStructuredChatModel(
             on_json_schema=lambda s, m, r: {

@@ -45,12 +45,14 @@ class TrailingCommaTolerantPydanticOutputParser(PydanticOutputParser):
 
             def parse_repaired(payload: str):
                 cleaned = strip_trailing_commas(payload)
-                if cleaned != payload:
-                    parsed = parse_partial_json(cleaned)
-                    if parsed is not None:
-                        return parsed
-                # Signal that LangChain should try the fenced JSON in a Markdown reply.
-                raise json.JSONDecodeError("No repairable JSON payload", payload, 0)
+                if cleaned == payload:
+                    # A quote in the preamble can hide an already valid fenced payload.
+                    return json.loads(payload, strict=False)
+                parsed = parse_partial_json(cleaned)
+                if parsed is None:
+                    # Let LangChain retry with just the fenced JSON.
+                    raise json.JSONDecodeError("No repairable JSON payload", payload, 0)
+                return parsed
 
             try:
                 parsed = parse_json_markdown(result[0].text, parser=parse_repaired)
