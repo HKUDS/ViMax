@@ -6,7 +6,10 @@ missing exception) rather than hanging the suite; the fixed code must give up
 before the fake ever succeeds.
 """
 
+import os
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import requests
@@ -15,6 +18,8 @@ from agents.camera_image_generator import _validate_camera_tree
 from agents.event_extractor import EventExtractor
 from interfaces.camera import Camera
 from interfaces.event import Event
+from interfaces.image_output import ImageOutput
+from interfaces.video_output import VideoOutput
 from pipelines.novel2movie_pipeline import _ensure_extraction_cap
 from tools.video_generator_doubao_seedance_yunwu_api import VideoGeneratorDoubaoSeedanceYunwuAPI
 from tools.video_generator_omni_yunwu_api import VideoGeneratorOmniYunwuAPI
@@ -30,8 +35,80 @@ def _no_sleep(fn):
 
 class TestDownloadRetries(unittest.TestCase):
     def setUp(self):
+        self.directory = Path(self.enterContext(TemporaryDirectory()))
         _no_sleep(download_image)
         _no_sleep(download_video)
+
+    def test_interrupted_stream_preserves_the_last_complete_artifact(self):
+        def interrupted(chunk_size):
+            yield b"partial"
+            raise requests.ConnectionError("stream interrupted")
+
+        response = MagicMock()
+        response.iter_content.side_effect = interrupted
+        for output_type, ext in ((ImageOutput, "png"), (VideoOutput, "mp4")):
+            output = output_type("url", ext, f"https://example.com/shot.{ext}")
+            for previous in (None, b"complete"):
+                with self.subTest(ext=ext, previous=previous), TemporaryDirectory(dir=self.directory) as tmp:
+                    dest = Path(tmp) / f"shot.{ext}"
+                    if previous is not None:
+                        dest.write_bytes(previous)
+                    with patch("requests.get", side_effect=[response] * 3):
+                        with self.assertRaises(requests.ConnectionError):
+                            output.save(dest)
+                    if previous is None:
+                        self.assertEqual(list(Path(tmp).iterdir()), [])
+                    else:
+                        self.assertEqual(dest.read_bytes(), previous)
+                        self.assertEqual(list(Path(tmp).iterdir()), [dest])
+
+    def test_retry_replaces_the_artifact_after_the_last_chunk(self):
+        for output_type, ext in ((ImageOutput, "png"), (VideoOutput, "mp4")):
+            with self.subTest(ext=ext):
+                dest = self.directory / f"shot.{ext}"
+                dest.write_bytes(b"original")
+                failed, complete = MagicMock(), MagicMock()
+
+                def chunks(interrupt):
+                    yield b"first"
+                    self.assertEqual(dest.read_bytes(), b"original")
+                    if interrupt:
+                        raise requests.ConnectionError("stream interrupted")
+                    yield b"last"
+
+                failed.iter_content.return_value = chunks(True)
+                complete.iter_content.return_value = chunks(False)
+                with patch("requests.get", side_effect=[failed, complete]):
+                    output_type("url", ext, "https://example.com/shot").save(dest)
+                self.assertEqual(dest.read_bytes(), b"firstlast")
+                failed.close.assert_called_once()
+                complete.close.assert_called_once()
+
+    @unittest.skipUnless(os.name == "posix", "tests POSIX path component resolution")
+    def test_invalid_destination_does_not_replace_an_existing_file(self):
+        dest = self.directory / "shot.png"
+        dest.write_bytes(b"original")
+        for invalid in (f"{dest}/", f"{dest}/../shot.png", f"{self.directory}/missing/../shot.png"):
+            with self.subTest(path=invalid), patch("requests.get", return_value=MagicMock()):
+                with self.assertRaises(OSError):
+                    ImageOutput("url", "png", "https://example.com/shot").save(invalid)
+                self.assertEqual(dest.read_bytes(), b"original")
+
+    def test_save_follows_a_symlink_to_a_new_or_existing_artifact(self):
+        target = self.directory / "shot.png"
+        link = self.directory / "latest.png"
+        try:
+            link.symlink_to(target.name)
+        except OSError as exc:
+            self.skipTest(f"Cannot create a symlink: {exc}")
+        for contents in (b"first", b"replacement"):
+            with self.subTest(contents=contents):
+                response = MagicMock()
+                response.iter_content.return_value = [contents]
+                with patch("requests.get", return_value=response):
+                    ImageOutput("url", "png", "https://example.com/shot").save(link)
+                self.assertTrue(link.is_symlink())
+                self.assertEqual(target.read_bytes(), contents)
 
     def test_download_image_gives_up_on_persistent_network_error(self):
         calls = {"n": 0}
@@ -42,9 +119,9 @@ class TestDownloadRetries(unittest.TestCase):
                 raise requests.ConnectionError("connection refused")
             return MagicMock()
 
-        with patch("utils.image.requests.get", side_effect=flaky_get):
+        with patch("requests.get", side_effect=flaky_get):
             with self.assertRaises(requests.ConnectionError):
-                download_image("http://example.com/a.png", "/tmp/a.png")
+                download_image("http://example.com/a.png", self.directory / "a.png")
         self.assertLessEqual(calls["n"], 5, "retry must be bounded, not retry-until-success")
 
     def test_download_image_does_not_retry_client_errors(self):
@@ -60,9 +137,9 @@ class TestDownloadRetries(unittest.TestCase):
                 return gone
             return MagicMock()
 
-        with patch("utils.image.requests.get", side_effect=expired_then_ok):
+        with patch("requests.get", side_effect=expired_then_ok):
             with self.assertRaises(requests.HTTPError):
-                download_image("http://example.com/expired.png", "/tmp/a.png")
+                download_image("http://example.com/expired.png", self.directory / "a.png")
         self.assertEqual(calls["n"], 1, "4xx responses must fail fast, not be retried")
 
     def test_download_image_sets_a_timeout(self):
@@ -72,8 +149,8 @@ class TestDownloadRetries(unittest.TestCase):
             captured.update(kwargs)
             return MagicMock()
 
-        with patch("utils.image.requests.get", side_effect=record_get):
-            download_image("http://example.com/a.png", "/tmp/a.png")
+        with patch("requests.get", side_effect=record_get):
+            download_image("http://example.com/a.png", self.directory / "a.png")
         self.assertIsNotNone(captured.get("timeout"), "requests.get must not wait forever")
 
     def test_download_video_gives_up_on_persistent_network_error(self):
@@ -85,9 +162,9 @@ class TestDownloadRetries(unittest.TestCase):
                 raise requests.ConnectionError("connection refused")
             return MagicMock()
 
-        with patch("utils.video.requests.get", side_effect=flaky_get):
+        with patch("requests.get", side_effect=flaky_get):
             with self.assertRaises(requests.ConnectionError):
-                download_video("http://example.com/a.mp4", "/tmp/a.mp4")
+                download_video("http://example.com/a.mp4", self.directory / "a.mp4")
         self.assertLessEqual(calls["n"], 5, "retry must be bounded, not retry-until-success")
 
 
