@@ -6,6 +6,7 @@ missing exception) rather than hanging the suite; the fixed code must give up
 before the fake ever succeeds.
 """
 
+import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -83,6 +84,7 @@ class TestDownloadRetries(unittest.TestCase):
                 failed.close.assert_called_once()
                 complete.close.assert_called_once()
 
+    @unittest.skipUnless(os.name == "posix", "tests POSIX path component resolution")
     def test_invalid_destination_does_not_replace_an_existing_file(self):
         dest = self.directory / "shot.png"
         dest.write_bytes(b"original")
