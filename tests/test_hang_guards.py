@@ -52,8 +52,9 @@ class TestDownloadRetries(unittest.TestCase):
                     dest = Path(tmp) / f"shot.{ext}"
                     if previous is not None:
                         dest.write_bytes(previous)
-                    with patch("requests.get", return_value=response), self.assertRaises(requests.ConnectionError):
-                        output.save(dest)
+                    with patch("requests.get", side_effect=[response] * 3):
+                        with self.assertRaises(requests.ConnectionError):
+                            output.save(dest)
                     if previous is None:
                         self.assertEqual(list(Path(tmp).iterdir()), [])
                     else:
@@ -81,6 +82,31 @@ class TestDownloadRetries(unittest.TestCase):
                 self.assertEqual(dest.read_bytes(), b"firstlast")
                 failed.close.assert_called_once()
                 complete.close.assert_called_once()
+
+    def test_invalid_destination_does_not_replace_an_existing_file(self):
+        dest = self.directory / "shot.png"
+        dest.write_bytes(b"original")
+        for invalid in (f"{dest}/", f"{dest}/../shot.png", f"{self.directory}/missing/../shot.png"):
+            with self.subTest(path=invalid), patch("requests.get", return_value=MagicMock()):
+                with self.assertRaises(OSError):
+                    ImageOutput("url", "png", "https://example.com/shot").save(invalid)
+                self.assertEqual(dest.read_bytes(), b"original")
+
+    def test_save_follows_a_symlink_to_a_new_or_existing_artifact(self):
+        target = self.directory / "shot.png"
+        link = self.directory / "latest.png"
+        try:
+            link.symlink_to(target.name)
+        except OSError as exc:
+            self.skipTest(f"Cannot create a symlink: {exc}")
+        for contents in (b"first", b"replacement"):
+            with self.subTest(contents=contents):
+                response = MagicMock()
+                response.iter_content.return_value = [contents]
+                with patch("requests.get", return_value=response):
+                    ImageOutput("url", "png", "https://example.com/shot").save(link)
+                self.assertTrue(link.is_symlink())
+                self.assertEqual(target.read_bytes(), contents)
 
     def test_download_image_gives_up_on_persistent_network_error(self):
         calls = {"n": 0}
