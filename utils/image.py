@@ -1,10 +1,10 @@
 import logging
-import requests
 import base64
 import mimetypes
 from io import BytesIO
 import cv2
 
+from utils.download import download_to_file
 from utils.retry import download_retry
 
 
@@ -13,12 +13,7 @@ def download_image(url, save_path):
     try:
         logging.info(f"Downloading image from {url} to {save_path}")
 
-        response = requests.get(url, stream=True, timeout=(10, 300))
-        response.raise_for_status() # Check for HTTP errors
-
-        with open(save_path, 'wb') as file:
-            for chunk in response.iter_content(chunk_size=1024):
-                file.write(chunk)
+        download_to_file(url, save_path, chunk_size=1024)
         logging.info(f"Image downloaded successfully to {save_path}")
 
     except Exception as e:
