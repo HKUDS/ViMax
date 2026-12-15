@@ -151,28 +151,7 @@ class CameraImageGenerator:
         if len(parent_items) != len(cameras):
             raise ValueError(f"Camera tree response length mismatch: expected {len(cameras)}, got {len(parent_items)}")
 
-        valid_camera_idxs = {cam.idx for cam in cameras}
-        valid_shot_idxs = set(shot_desc_by_idx)
-        parent_by_camera = {}
-        for cam, parent_cam_item in zip(cameras, parent_items):
-            parent_cam_idx = parent_cam_item.parent_cam_idx if parent_cam_item is not None else None
-            parent_shot_idx = parent_cam_item.parent_shot_idx if parent_cam_item is not None else None
-            if parent_cam_idx is not None and parent_cam_idx not in valid_camera_idxs:
-                raise ValueError(f"Camera {cam.idx} has invalid parent camera {parent_cam_idx}")
-            if parent_cam_idx == cam.idx:
-                raise ValueError(f"Camera {cam.idx} cannot be its own parent")
-            if parent_shot_idx is not None and parent_shot_idx not in valid_shot_idxs:
-                raise ValueError(f"Camera {cam.idx} has invalid parent shot {parent_shot_idx}")
-            parent_by_camera[cam.idx] = parent_cam_idx
-
-        for cam in cameras:
-            seen = set()
-            current = cam.idx
-            while parent_by_camera.get(current) is not None:
-                current = parent_by_camera[current]
-                if current in seen:
-                    raise ValueError(f"Camera tree contains a cycle involving camera {cam.idx}")
-                seen.add(current)
+        _validate_camera_tree(cameras, parent_items)
 
         for cam, parent_cam_item in zip(cameras, parent_items):
             cam.parent_cam_idx = parent_cam_item.parent_cam_idx if parent_cam_item is not None else None
@@ -245,21 +224,42 @@ class CameraImageGenerator:
 
 
 
-def _validate_camera_tree(cameras: List[Camera]) -> None:
+def _validate_camera_tree(
+    cameras: List[Camera], parent_items: Optional[List[Optional[CameraParentItem]]] = None,
+) -> None:
     """Reject parent assignments that would deadlock frame generation."""
-    by_idx = {cam.idx: cam for cam in cameras}
+    camera_ids = set()
+    shot_owner = {}
     for cam in cameras:
-        if cam.parent_cam_idx is None:
+        if cam.idx in camera_ids:
+            raise ValueError(f"Duplicate camera {cam.idx} in camera tree")
+        camera_ids.add(cam.idx)
+        for shot in cam.active_shot_idxs:
+            if shot in shot_owner:
+                raise ValueError(f"Duplicate shot {shot} in camera tree")
+            shot_owner[shot] = cam.idx
+
+    # Validate proposed parents before changing any cameras, or use the saved assignments on resume.
+    assignments = cameras if parent_items is None else parent_items
+    parents = {}
+    for cam, item in zip(cameras, assignments, strict=True):
+        if item is None:
             continue
-        if cam.parent_cam_idx == cam.idx:
-            raise ValueError(f"Camera {cam.idx} lists itself as its parent.")
-        if cam.parent_cam_idx not in by_idx:
-            raise ValueError(f"Camera {cam.idx} references unknown parent camera {cam.parent_cam_idx}.")
+        parent, shot = item.parent_cam_idx, item.parent_shot_idx
+        if parent is not None and parent not in camera_ids:
+            raise ValueError(f"Camera {cam.idx} has invalid parent camera {parent}")
+        if parent == cam.idx:
+            raise ValueError(f"Camera {cam.idx} cannot be its own parent")
+        # Rendering waits on the shot's frame event, so the camera graph must describe that same dependency.
+        if shot is not None and (parent is None or shot_owner.get(shot) != parent):
+            raise ValueError(f"Camera {cam.idx} has invalid parent shot {shot} for camera {parent}")
+        parents[cam.idx] = parent
+
     for cam in cameras:
         seen = set()
-        current = cam
-        while current.parent_cam_idx is not None:
-            if current.idx in seen:
-                raise ValueError(f"Cycle detected in camera parent graph involving camera {current.idx}.")
-            seen.add(current.idx)
-            current = by_idx[current.parent_cam_idx]
+        current = cam.idx
+        while current is not None:
+            if current in seen:
+                raise ValueError(f"Camera tree contains a cycle involving camera {current}")
+            seen.add(current)
+            current = parents.get(current)

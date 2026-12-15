@@ -12,6 +12,7 @@ from utils.video import concatenate_video_files
 from PIL import Image
 from agents import *
 from agents.best_image_selector import BestImageSelector
+from agents.camera_image_generator import _validate_camera_tree
 import yaml
 from interfaces import *
 from langchain.chat_models import init_chat_model
@@ -747,6 +748,7 @@ class Script2VideoPipeline:
             with open(camera_tree_path, "r", encoding="utf-8") as f:
                 camera_tree = json.load(f)
             camera_tree = [Camera.model_validate(camera) for camera in camera_tree]
+            _validate_camera_tree(camera_tree)
             _pipeline_print(quiet, f"🚀 Loaded {len(camera_tree)} cameras from existing file.")
             return camera_tree
 

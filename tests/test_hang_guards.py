@@ -280,7 +280,7 @@ class TestEventExtractionCap(unittest.TestCase):
 
 class TestCameraTreeValidation(unittest.TestCase):
     def _camera(self, idx, parent=None):
-        return Camera(idx=idx, active_shot_idxs=[idx], parent_cam_idx=parent, parent_shot_idx=idx if parent is not None else None)
+        return Camera(idx=idx, active_shot_idxs=[idx], parent_cam_idx=parent, parent_shot_idx=parent)
 
     def test_valid_tree_passes(self):
         cameras = [self._camera(0), self._camera(1, parent=0), self._camera(2, parent=1)]
