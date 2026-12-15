@@ -43,6 +43,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## 动态
 
+- **2026-12-15** 🎬 Web UI 聊天区顶部新增模式切换，默认选中 **Chat to Video**，**Experimental** 模式即将上线。
 - **2026-12-14** 🛠️ 提升渲染稳定性，避免下载中断导致关键帧和视频片段残缺。（[PR #99](https://github.com/HKUDS/ViMax/pull/99)）
 - **2026-12-11** 🚀 **ViMax 1.3.0：** 在聊天中切换模型和画幅，随时补充指令；对话时可在侧栏查看剧本与分镜，修改单个镜头的提示词，只重新生成该镜头的关键帧或视频。新增脚本化 CLI、可选的 Bash 工具与提示词技能，并接入 Nano Banana 3、HappyWan 和 MiniMax M4。
 - **2026-12-06** 🎬 新增 **MiniMax H3 Max** 视频模型，支持文生视频和图生视频，可指定首尾关键帧。

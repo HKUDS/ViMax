@@ -338,11 +338,21 @@ export default function App() {
                 <PanelLeftOpen size={18} />
               </button>
             )}
-            <span className="workspace-utility-spacer" />
+            <div className="creation-mode" role="radiogroup" aria-label="Creation mode">
+              <label>
+                <input type="radio" name="creation-mode" value="chat" defaultChecked />
+                Chat to Video
+              </label>
+              <label>
+                <input type="radio" name="creation-mode" value="experimental" disabled />
+                Experimental
+                <small>Coming soon</small>
+              </label>
+            </div>
             <div className="workspace-utility-actions">
               <ThemeToggle theme={theme} onToggle={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')} />
-              <button className="library-toggle" onClick={() => setPanelPreference(!panelOpen)} aria-expanded={panelOpen} aria-controls="storyboard-panel">
-                <PanelRight size={16} />Artifacts
+              <button className="library-toggle" onClick={() => setPanelPreference(!panelOpen)} aria-label="Artifacts" title="Artifacts" aria-expanded={panelOpen} aria-controls="storyboard-panel">
+                <PanelRight size={16} /><span>Artifacts</span>
               </button>
             </div>
           </div>
@@ -369,7 +379,7 @@ export default function App() {
         {workspaceView === 'workspace' ? (
           <div className="conversation" ref={scrollRef}>
             {!hasConversation ? (
-              <EmptyState theme={theme} />
+              <EmptyState />
             ) : (
               <div className="message-stream">
                 {chat.messages.map((message) => <MessageRow key={message.id} message={message} />)}
@@ -564,10 +574,10 @@ function Sidebar({open, mobileOpen, sessions, selectedSessionId, activeView, onT
   );
 }
 
-function EmptyState({theme}: {theme: Theme}) {
+function EmptyState() {
   return (
     <section className="empty-state">
-      <img className="empty-state-logo" src={theme === 'dark' ? '/vimax-light.svg' : '/vimax-dark.svg'} alt="ViMax" draggable={false} />
+      <img className="empty-state-logo" src="/vimax.svg" alt="ViMax" draggable={false} />
       <h1>What should we create?</h1>
     </section>
   );

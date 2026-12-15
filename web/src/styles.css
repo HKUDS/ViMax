@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Helvetica Neue', sans-serif;
   color: #20242a;
   background: #ffffff;
@@ -320,29 +321,90 @@ html[data-theme='dark'] .chat-dot-field { --dot-tone: 195 211 222; --dot-base: .
 @media (forced-colors: active), print { .chat-dot-field { display: none; } }
 
 .workspace-utility-bar {
-  position: absolute;
   z-index: 16;
-  top: 14px;
-  right: 14px;
-  left: 14px;
-  display: flex;
+  container: chat-toolbar / inline-size;
+  display: grid;
+  /* Balance the 70px icon group plus its gap on both sides when space allows. */
+  --mode-width: clamp(184px, 100% - 156px, 248px);
+  grid-template-columns: minmax(34px, 1fr) minmax(0, var(--mode-width)) minmax(70px, 1fr);
+  gap: 8px;
   align-items: center;
-  pointer-events: none;
+  flex: none;
+  margin: 14px 14px 0;
 }
 
-.workspace-utility-bar .icon-button {
-  pointer-events: auto;
+.is-welcome .workspace-utility-bar {
+  position: absolute;
+  inset: 0 0 auto;
 }
 
 .workspace-utility-actions {
+  grid-column: 3;
+  justify-self: end;
   display: flex;
   align-items: center;
   gap: 2px;
-  pointer-events: auto;
 }
 
-.workspace-utility-spacer {
-  flex: 1;
+.creation-mode {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  height: 38px;
+  padding: 2px;
+  background: var(--sidebar);
+  border: 1px solid var(--line-strong);
+  border-radius: 13px;
+  user-select: none;
+}
+
+.creation-mode label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+
+.creation-mode input {
+  position: absolute;
+  opacity: 0;
+}
+
+.creation-mode label:has(:checked) {
+  color: #15171a;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
+
+.creation-mode label:has(:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.creation-mode label:has(:disabled) {
+  align-content: center;
+  cursor: not-allowed;
+}
+
+.creation-mode small {
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 12px;
+}
+
+html[data-theme='dark'] .creation-mode {
+  background: #2c2f33;
+  border-color: #474b50;
+  --muted: #b0b4bb;
+}
+
+@container chat-toolbar (max-width: 528px) {
+  .library-toggle span { display: none; }
+  .creation-mode label { font-size: 12px; }
 }
 
 .workspace-header {
@@ -454,7 +516,7 @@ html[data-theme='dark'] .chat-dot-field { --dot-tone: 195 211 222; --dot-base: .
 
 .workspace-main.is-welcome {
   justify-content: safe center;
-  padding-block: 52px 36px;
+  padding-block: 60px 44px;
   overflow-y: auto;
 }
 
@@ -494,7 +556,7 @@ html[data-theme='dark'] .chat-dot-field { --dot-tone: 195 211 222; --dot-base: .
 .message-stream {
   width: min(860px, calc(100% - 40px));
   margin: 0 auto;
-  padding: 76px 0 156px;
+  padding: 24px 0 156px;
 }
 
 .message-row {
@@ -2908,9 +2970,7 @@ html[data-theme='dark'] .storyboard-panel > footer button:hover:not(:disabled) {
   }
 
   .workspace-utility-bar {
-    top: 10px;
-    right: 8px;
-    left: 8px;
+    margin: 10px 8px 0;
   }
 
   .workspace-title-copy strong {
@@ -2919,7 +2979,7 @@ html[data-theme='dark'] .storyboard-panel > footer button:hover:not(:disabled) {
 
   .message-stream {
     width: calc(100% - 28px);
-    padding-top: 64px;
+    padding-top: 16px;
     padding-bottom: 150px;
   }
 
