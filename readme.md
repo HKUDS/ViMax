@@ -42,6 +42,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## News
 
+- **2026-12-16** Improved rendering reliability by preventing camera dependency deadlocks and validating cached camera trees when resuming projects. ([PR #100](https://github.com/HKUDS/ViMax/pull/100))
 - **2026-12-15** 🎬 Added a mode selector above the chat in the Web UI. **Chat to Video** is the default. **Experimental** is coming soon.
 - **2026-12-14** 🛠️ Improved rendering reliability by preventing interrupted downloads from leaving incomplete keyframes and video clips. ([PR #99](https://github.com/HKUDS/ViMax/pull/99))
 - **2026-12-11** 🚀 **ViMax 1.3.0:** Switch models and aspect ratios from chat, steer the agent mid-turn, and review scripts and storyboards side by side with the conversation. Edit a shot prompt and regenerate just its keyframe or clip. This update also adds a scripting CLI, opt-in Bash and prompt skills, and support for Nano Banana 3, HappyWan, and MiniMax M4.
