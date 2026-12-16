@@ -743,17 +743,21 @@ class Script2VideoPipeline:
         quiet: bool = False,
     ):
         camera_tree_path = os.path.join(self.working_dir, "camera_tree.json")
+        shot_descriptions = _normalize_model_list(shot_descriptions, ShotDescription, "shot_descriptions")
+        cameras = _group_shots_into_cameras(shot_descriptions)
 
         if os.path.exists(camera_tree_path):
             with open(camera_tree_path, "r", encoding="utf-8") as f:
                 camera_tree = json.load(f)
             camera_tree = [Camera.model_validate(camera) for camera in camera_tree]
             _validate_camera_tree(camera_tree)
+            # Every shot needs a frame producer, and the first shot anchors its camera.
+            cached_shots = {cam.idx: cam.active_shot_idxs for cam in camera_tree}
+            expected_shots = {cam.idx: cam.active_shot_idxs for cam in cameras}
+            if cached_shots != expected_shots:
+                raise ValueError("Cached camera_tree.json does not match the current shots. Rebuild the camera tree.")
             _pipeline_print(quiet, f"🚀 Loaded {len(camera_tree)} cameras from existing file.")
             return camera_tree
-
-        shot_descriptions = _normalize_model_list(shot_descriptions, ShotDescription, "shot_descriptions")
-        cameras = _group_shots_into_cameras(shot_descriptions)
 
         camera_tree = await self.camera_image_generator.construct_camera_tree(cameras=cameras, shot_descs=shot_descriptions)
         camera_tree = _normalize_model_list(camera_tree, Camera, "camera_tree")

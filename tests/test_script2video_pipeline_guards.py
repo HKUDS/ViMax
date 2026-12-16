@@ -55,6 +55,30 @@ class Script2VideoPipelineGuardTests(unittest.IsolatedAsyncioTestCase):
                     with self.assertRaisesRegex(ValueError, error):
                         await pipeline.construct_camera_tree(self._shots(2, 5, 5))
 
+    async def test_cached_camera_tree_must_match_current_shots(self):
+        shots = self._shots(2, 5, 5)
+        root = {"idx": 2, "active_shot_idxs": [0]}
+        child = {"idx": 5, "active_shot_idxs": [1, 2], "parent_cam_idx": 2, "parent_shot_idx": 0}
+        cases = {
+            "missing camera": [root],
+            "missing shot": [root, {**child, "active_shot_idxs": [1]}],
+            "extra shot": [root, {**child, "active_shot_idxs": [1, 2, 3]}],
+            "wrong camera": [{**root, "active_shot_idxs": [0, 2]}, {**child, "active_shot_idxs": [1]}],
+            "empty camera": [root, child, {"idx": 8, "active_shot_idxs": []}],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            pipeline = Script2VideoPipeline(object(), None, None, tmp)
+            path = Path(tmp) / "camera_tree.json"
+            for case, tree in cases.items():
+                with self.subTest(case=case):
+                    path.write_text(json.dumps(tree), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "current shots"):
+                        await pipeline.construct_camera_tree(shots)
+
+            path.write_text(json.dumps([child, root]), encoding="utf-8")
+            resumed = await pipeline.construct_camera_tree(shots)
+            self.assertEqual({cam.idx: cam.active_shot_idxs for cam in resumed}, {2: [0], 5: [1, 2]})
+
     async def test_later_shot_on_parent_camera_works_before_and_after_resume(self):
         response = {"camera_parent_items": [None, {"parent_cam_idx": 7, "parent_shot_idx": 2, "reason": "zoom"}]}
         shots = self._shots(7, 5, 7)
