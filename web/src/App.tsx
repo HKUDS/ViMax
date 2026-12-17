@@ -66,7 +66,7 @@ export default function App() {
   const [draft, setDraft] = useState('');
   const [draftRatio, setDraftRatio] = useState<string>();
   const storedRatio = sessions.find((s) => s.sessionId === selectedSessionId)?.aspectRatio || '16:9';
-  const ratioLocked = artifacts.some((a) => /^(idea2video|script2video|novel2video)\//.test(a.path) && a.kind !== 'document');
+  const ratioLocked = artifacts.some((a) => /^(idea2video|script2video|novel2video|experimental)\//.test(a.path) && a.kind !== 'document');
   const [workspaceUploads, setWorkspaceUploads] = useState<WorkspaceUpload[]>([]);
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [loadError, setLoadError] = useState('');
