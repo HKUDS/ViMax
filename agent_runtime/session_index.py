@@ -169,7 +169,13 @@ class SessionIndex:
         check_ratio(ratio, self.workspace_root)
         root = self.working_dir(session_id)
         for workflow in ("idea2video", "script2video", "novel2video", "experimental"):
-            if any(p.suffix.lower() in {".mp4", ".png", ".jpg", ".webp"} for p in (root / workflow).rglob("*")):
+            # Match the Web artifact list, excluding thumbnails and interrupted render scratch files.
+            if any(
+                p.suffix.lower() in {".mp4", ".png", ".jpg", ".webp"}
+                and not any(part.startswith(".") for part in p.relative_to(root).parts)
+                and not p.is_symlink() and p.is_file()
+                for p in (root / workflow).rglob("*")
+            ):
                 raise ValueError("This project already has rendered media. Choose a new project to change its aspect ratio.")
         record["aspect_ratio"] = ratio
         self.save(data)

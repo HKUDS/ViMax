@@ -132,6 +132,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    // A late artifact list can lock the project after a different format was selected.
+    if (ratioLocked && !chat.busy) setDraftRatio(undefined);
+  }, [ratioLocked, chat.busy]);
+
+  useEffect(() => {
     // On a new browser, reopen a code-only project in the viewer that produced it.
     if (!selectedSessionId || chat.busy || connecting || experimental ||
         !artifacts.some(f => f.path.startsWith('experimental/')) ||
