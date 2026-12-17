@@ -290,8 +290,8 @@ a:focus-visible {
 /* The grid stays still. Only the light behind its perforations moves. */
 .chat-dot-field {
   --dot-tone: 48 62 79;
-  --dot-base: .045;
-  --dot-glint: .095;
+  --dot-base: .08;
+  --dot-glint: .27;
   --dot-mask: radial-gradient(circle, black .8px, rgb(0 0 0 / .55) 1.3px, transparent 2px) 0 0 / 21px 21px repeat;
   position: absolute;
   inset: 0;
@@ -309,11 +309,14 @@ a:focus-visible {
   background: repeating-radial-gradient(ellipse at 5% 120%, transparent 0% 9%, rgb(var(--dot-tone) / var(--dot-glint)) 22%, transparent 36% 49%);
 }
 .chat-dot-field.is-reading { opacity: .65; }
-.chat-dot-field[data-mode='experimental'] { --dot-tone: 45 154 244; --dot-base: .22; --dot-glint: .18; }
-html[data-theme='dark'] .chat-dot-field { --dot-tone: 195 211 222; --dot-base: .045; --dot-glint: .09; }
-html[data-theme='dark'] .chat-dot-field[data-mode='experimental'] { --dot-tone: 121 194 255; --dot-base: .21; --dot-glint: .17; }
+.chat-dot-field[data-mode='experimental'] { --dot-tone: 45 154 244; --dot-base: .14; --dot-glint: .44; }
+html[data-theme='dark'] .chat-dot-field { --dot-tone: 195 211 222; --dot-glint: .24; }
+html[data-theme='dark'] .chat-dot-field[data-mode='experimental'] { --dot-tone: 121 194 255; --dot-base: .13; --dot-glint: .38; }
 @media (prefers-reduced-motion: no-preference) {
-  .chat-dot-field::before { animation: chat-dot-light 24s ease-in-out infinite alternate; }
+  .chat-dot-field::before {
+    background: repeating-radial-gradient(ellipse at 5% 120%, transparent 0% 10%, rgb(var(--dot-tone) / var(--dot-glint)) 18%, transparent 26% 36%);
+    animation: chat-dot-light 12s linear -4s infinite alternate;
+  }
 }
 @keyframes chat-dot-light {
   0% { transform: translate(-7%, 3%) rotate(-4deg); }
