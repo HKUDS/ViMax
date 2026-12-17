@@ -9,6 +9,7 @@ import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {readAgentConfig, saveAgentConfig} from './config-store.mjs';
 import {
+  appRoot,
   artifactContentType,
   deleteSession,
   listSessionArtifacts,
@@ -23,8 +24,8 @@ const webRoot = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(process.env.VIMAX_WORKSPACE_ROOT || path.resolve(webRoot, '..'));
 const skillPreference = path.join(repoRoot, '.vimax', 'web-skills.json');
 const execFileAsync = promisify(execFile);
-const packagedCli = path.join(path.dirname(process.env.VIMAX_AGENT_ENTRY || ''), 'main_cli.py');
-const cliEntry = path.isAbsolute(packagedCli) && existsSync(packagedCli) ? packagedCli : path.resolve(webRoot, '../main_cli.py');
+const cliEntry = path.join(appRoot, 'main_cli.py');
+const pythonPath = [appRoot, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter);
 
 async function skillsEnabled() {
   try { return JSON.parse(await readFile(skillPreference, 'utf8')).enabled === true; }
@@ -267,7 +268,7 @@ async function startAgent({newSession, sessionId, projectName = '', mode}) {
     : [...args, agentEntry, '--jsonl', '--stdin-repl', '--web-bridge', ...sessionArgs];
   const child = spawn(experiment ? process.execPath : command, workerArgs, {
     cwd: repoRoot,
-    env: experiment ? {...process.env, PYTHONPATH: [path.dirname(webRoot), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter)} : process.env,
+    env: experiment ? {...process.env, PYTHONPATH: pythonPath} : process.env,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   agentProcess = child;
@@ -456,7 +457,7 @@ function runShotAction(body) {
   const {command, args} = pythonCommand();
   return new Promise((resolve, reject) => {
     const worker = spawn(command, [...args, '-m', 'agent_runtime.shot_actions'], {
-      cwd: repoRoot, env: {...process.env, PYTHONPATH: [path.dirname(webRoot), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter)},
+      cwd: repoRoot, env: {...process.env, PYTHONPATH: pythonPath},
       stdio: ['pipe', 'pipe', 'ignore'], timeout: 30 * 60_000,
     });
     shotWorker = worker;

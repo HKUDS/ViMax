@@ -1,6 +1,7 @@
 import {readFile, rename, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {parse, stringify} from 'yaml';
+import {appRoot} from './server-lib.mjs';
 
 const SECTION_FIELDS = {
   llm: ['model_provider', 'model', 'base_url'],
@@ -10,7 +11,7 @@ const SECTION_FIELDS = {
   reranker: ['model', 'base_url'],
 };
 
-const formats = JSON.parse(await readFile(new URL('../agent_runtime/frame_formats.json', import.meta.url), 'utf8'));
+const formats = JSON.parse(await readFile(path.join(appRoot, 'agent_runtime/frame_formats.json'), 'utf8'));
 
 export async function readAgentConfig(repoRoot) {
   const {payload} = await loadConfig(repoRoot);
@@ -48,7 +49,7 @@ async function loadConfig(repoRoot) {
     text = await readFile(configPath, 'utf8');
   } catch (error) {
     if (error?.code !== 'ENOENT') throw error;
-    text = await readFile(new URL('../configs/agent.example.yaml', import.meta.url), 'utf8');
+    text = await readFile(path.join(appRoot, 'configs/agent.example.yaml'), 'utf8');
   }
   const payload = text ? parse(text) : {};
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {

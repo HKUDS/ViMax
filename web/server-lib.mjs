@@ -1,5 +1,12 @@
+import {existsSync} from 'node:fs';
 import {lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile} from 'node:fs/promises';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+// Installed clients live in the workspace; their runtime and defaults stay in the wheel.
+const entry = process.env.VIMAX_AGENT_ENTRY || '';
+export const appRoot = path.isAbsolute(entry) && existsSync(path.join(path.dirname(entry), 'main_cli.py'))
+  ? path.dirname(entry) : path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mov']);

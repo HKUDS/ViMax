@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/Python-3.12-00d9ff?style=flat-square&logo=python&logoColor=white&labelColor=1a1a2e">
 	<a href="https://github.com/astral-sh/uv"><img src="https://img.shields.io/badge/uv-Ready-ff6b6b?style=flat-square&logo=uv&logoColor=white&labelColor=1a1a2e"></a>
 	<img src="https://img.shields.io/badge/License-MIT-4ecdc4?style=flat-square&logo=opensourceinitiative&logoColor=white" alt="MIT License">
-    <a href="https://github.com/HKUDS/ViMax/releases/tag/v1.3.0"><img src="https://img.shields.io/badge/Version-v1.3.0-2563eb?style=flat-square&labelColor=1a1a2e" alt="ViMax v1.3.0"></a>
+    <a href="https://github.com/HKUDS/ViMax/releases/tag/v1.4.0"><img src="https://img.shields.io/badge/Version-v1.4.0-2563eb?style=flat-square&labelColor=1a1a2e" alt="ViMax v1.4.0"></a>
     <a href='https://www.youtube.com/@AI-Creator-is-here'><img src='https://img.shields.io/badge/YouTube-ff0000?style=flat-square&logo=youtube&logoColor=white&labelColor=1a1a2e' /></a>
     <a href='https://arxiv.org/abs/2606.07649'><img src='https://img.shields.io/badge/arXiv-2606.07649-b31b1b?style=flat-square&logo=arxiv&logoColor=white&labelColor=1a1a2e' /></a>
   </p>
@@ -42,7 +42,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## News
 
-- **2026-12-17** [**Code to Video**](web/README.md#code-to-video) is now available in the Web UI. Pi can draft or revise a storyboard, then write code to render each shot locally and assemble the final cut. No video generation model is required.
+- **2026-12-17** **ViMax 1.4.0** adds [**Code to Video**](web/README.md#code-to-video) to the Web UI. Pi can draft or revise a storyboard, then write code to render each shot locally and assemble the final cut. No video generation model is required.
 - **2026-12-16** Improved rendering reliability by preventing camera dependency deadlocks and validating cached camera trees when resuming projects. ([PR #100](https://github.com/HKUDS/ViMax/pull/100))
 - **2026-12-15** 🎬 Added a creation mode selector to the Web UI. **Chat to Video** remains the default.
 - **2026-12-14** 🛠️ Improved rendering reliability by preventing interrupted downloads from leaving incomplete keyframes and video clips. ([PR #99](https://github.com/HKUDS/ViMax/pull/99))

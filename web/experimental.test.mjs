@@ -2,7 +2,7 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {existsSync} from 'node:fs';
-import {mkdtemp, readFile, rm} from 'node:fs/promises';
+import {copyFile, mkdir, mkdtemp, readFile, rm, symlink} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -12,7 +12,7 @@ import {expect, it} from 'vitest';
 const [major, minor] = process.versions.node.split('.').map(Number);
 const piAvailable = (major > 22 || (major === 22 && minor >= 19)) &&
   existsSync(new URL('./node_modules/@earendil-works/pi-coding-agent/package.json', import.meta.url));
-it.runIf(piAvailable)('uses only project tools and resumes the same project', async () => {
+it.runIf(piAvailable).each(['source', 'installed'])('uses project tools and resumes the same project (%s)', async layout => {
   const requests = [];
   const auth = [];
   const provider = createServer(async (req, res) => {
@@ -39,8 +39,19 @@ it.runIf(piAvailable)('uses only project tools and resumes the same project', as
   provider.listen(0, '127.0.0.1');
   await once(provider, 'listening');
   const root = await mkdtemp(path.join(os.tmpdir(), 'vimax-pi-test-'));
-  const server = spawn(process.execPath, [fileURLToPath(new URL('./server.mjs', import.meta.url))], {
+  const source = path.dirname(fileURLToPath(import.meta.url));
+  const client = layout === 'installed' ? path.join(root, '.vimax/clients/test/web') : source;
+  if (layout === 'installed') {
+    await mkdir(client, {recursive: true});
+    for (const file of ['server.mjs', 'server-lib.mjs', 'config-store.mjs', 'experimental.mjs']) {
+      await copyFile(path.join(source, file), path.join(client, file));
+    }
+    await symlink(path.join(source, 'node_modules'), path.join(client, 'node_modules'), 'junction');
+  }
+  const server = spawn(process.execPath, [path.join(client, 'server.mjs')], {
     env: {...process.env, VIMAX_WORKSPACE_ROOT: root, VIMAX_WEB_PORT: '0', VIMAX_WEB_HOST: '127.0.0.1',
+      VIMAX_AGENT_ENTRY: layout === 'installed' ? path.resolve(source, '../main_agent.py') : undefined,
+      PYTHONPATH: '',
       VIMAX_PYTHON_CMD: process.env.VIMAX_PYTHON_CMD || 'python3',
       VIMAX_LLM_BASE_URL: 'http://127.0.0.1:' + provider.address().port + '/v1',
       VIMAX_LLM_API_KEY: 'test-only', VIMAX_LLM_MODEL: 'test-model'},
@@ -48,6 +59,7 @@ it.runIf(piAvailable)('uses only project tools and resumes the same project', as
   try {
     const [line] = await once(server.stdout, 'data');
     const url = String(line).trim().split(' ').at(-1);
+    expect((await (await fetch(url + '/api/config')).json()).aspectRatios).toContain('16:9');
     const post = (route, body) => fetch(url + '/api/' + route, {method: 'POST',
       headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
     const mode = 'experimental';
