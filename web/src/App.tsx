@@ -132,9 +132,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    // A late artifact list can lock the project after a different format was selected.
-    if (ratioLocked && !chat.busy) setDraftRatio(undefined);
-  }, [ratioLocked, chat.busy]);
+    if (!ratioLocked || !draftRatio || chat.busy) return;
+    // Media may arrive after a draft choice, or a stopped turn may have saved it without a session event.
+    setDraftRatio(undefined);
+    if (draftRatio !== storedRatio) void refreshSessions().catch((error) => setLoadError(String(error)));
+  }, [ratioLocked, draftRatio, storedRatio, chat.busy, refreshSessions]);
 
   useEffect(() => {
     // On a new browser, reopen a code-only project in the viewer that produced it.
