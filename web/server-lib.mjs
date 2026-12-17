@@ -3,10 +3,15 @@ import path from 'node:path';
 
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mov']);
-const TEXT_EXTENSIONS = new Set(['.txt', '.md', '.json']);
+const TEXT_EXTENSIONS = new Set(['.txt', '.md', '.json', '.cpp', '.py', '.sh', '.glsl', '.h', '.svg']);
 
 // Keep active slots separately from the bounded chat replay, which coalesces progress messages.
 export function nextGenerating(current, event, sessionId) {
+  // Pi runs project tools sequentially. Only the active shot slot needs a spinner.
+  if (event.type === 'tool_start' && /^experimental\/scene_\d+\/shots\/\d+\/(first_frame\.png|video\.mp4)$/.test(event.tool?.output)) {
+    return [event.tool.output];
+  }
+  if (event.type === 'tool_result' && current[0]?.startsWith('experimental/')) return [];
   if (event.type === 'error' || (event.type === 'tool_result' && event.tool_result?.name === 'vimax_render_video')) {
     return current.length ? [] : current;
   }
@@ -193,11 +198,12 @@ export async function listSessionArtifacts(repoRoot, sessionId) {
     } catch {
       return;
     }
+    const thumbnails = new Set(entries.filter(e => e.isFile() && e.name.endsWith('.thumb.jpg')).map(e => e.name));
     for (const entry of entries) {
       if (entry.name.startsWith('.')) continue;
       const absolute = path.join(directory, entry.name);
       const relativePath = path.relative(sessionRoot, absolute).split(path.sep).join('/');
-      const workflow = /^(idea2video|script2video|novel2video)(?:\/|$)/.test(relativePath);
+      const workflow = /^(idea2video|script2video|novel2video|experimental)(?:\/|$)/.test(relativePath);
       if (entry.isDirectory()) {
         if (workflow || otherFiles < 400) await walk(absolute);
         continue;
@@ -214,6 +220,7 @@ export async function listSessionArtifacts(repoRoot, sessionId) {
       if (!kind) continue;
       // Intermediate candidates must not crowd later scenes out of the storyboard.
       const libraryFile = workflow && (
+        /^experimental\/(script\.(md|txt|json)|draft_script\.json|revision_notes\.md|story\.(md|txt)|final_video\.mp4|scene_\d+\/shots\/\d+\/preview\.png)$/.test(relativePath) ||
         /^(idea2video\/(story\.txt|script\.json)|script2video\/script\.txt|novel2video\/(novel\/novel(?:_compressed)?\.txt|events\/event_\d+\.json|scenes\/event_\d+\/scene_\d+\.json))$/.test(relativePath) ||
         /^(storyboard|camera_tree|characters|novel_characters_after_event_\d+|(?:first|last)_frame_selector_output)\.json$/.test(entry.name)
         || (kind === 'image' && relativePath.includes('/character_portraits/'))
@@ -222,7 +229,12 @@ export async function listSessionArtifacts(repoRoot, sessionId) {
       if (!libraryFile && otherFiles >= 400) continue;
       const info = await stat(absolute);
       if (!libraryFile) otherFiles++;
+      const thumb = '.' + entry.name + '.thumb.jpg';
+      const previewUrl = relativePath.startsWith('experimental/') && thumbnails.has(thumb)
+        ? '/api/artifact?session=' + encodeURIComponent(sessionId) + '&path=' + encodeURIComponent(path.posix.join(path.posix.dirname(relativePath), thumb))
+        : undefined;
       artifacts.push({
+        previewUrl,
         path: relativePath,
         name: entry.name,
         kind,

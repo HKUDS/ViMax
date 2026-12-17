@@ -82,8 +82,8 @@ function publicConfig(payload) {
 const MODEL_PRESETS = {
   'yunwu.ai': {llm: ['gpt-5.5', 'gpt-4o'], image: ['gemini-3.1-flash-image-preview', 'gemini-2.5-flash-image'], video: ['veo3.1-fast']},
   'openrouter.ai': {
-    llm: ['openai/gpt-4o', 'google/gemini-2.5-flash', 'minimax/minimax-m4'],
-    image: ['openai/gpt-image-2', 'google/gemini-nano-banana-3'],
+    llm: ['openai/gpt-4o', 'google/gemini-2.5-flash', 'minimax/minimax-m4', 'deepseek/deepseek-v4.1-flash-1214'],
+    image: ['openai/gpt-image-2', 'google/gemini-nano-banana-3', 'black-forest-labs/flux.2-klein-4b'],
     video: ['google/veo-3.1-lite', 'bytedance/seedance-2.0-fast', 'minimax/hailuo-3-max', 'alibaba/happywan'],
   },
   'generativelanguage.googleapis.com': {llm: ['gemini-2.5-flash', 'gemini-2.5-pro'], image: ['gemini-2.5-flash-image'], video: ['gemini-omni-1.2-flash', 'veo-3.1-fast-generate-preview']},

@@ -5,6 +5,11 @@ import type {Artifact} from './types';
 it('recognizes workflow narratives without listing prompts, shot files or uploads', () => {
   const label = (path: string) => narrativeLabel({path, kind: 'document'} as Artifact);
   expect(label('idea2video/script.json')).toBe('Screenplay');
+  expect(label('experimental/script.json')).toBe('Code to Video screenplay');
+  expect(label('experimental/story.md')).toBe('Code to Video story');
+  expect(label('experimental/draft_script.json')).toBe('First draft');
+  expect(label('experimental/revision_notes.md')).toBe('Revision notes');
+  expect(label('experimental/scene_0/shots/1/first_frame_selector_output.json')).toBeUndefined();
   expect(label('novel2video/scenes/event_2/scene_0.json')).toBe('Event 3 · Scene 1');
   for (const p of ['uploads/script.json','idea2video/scene_0/storyboard.json','idea2video/characters.json']) expect(label(p)).toBeUndefined();
 });

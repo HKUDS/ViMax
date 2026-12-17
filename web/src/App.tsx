@@ -32,7 +32,7 @@ import remarkGfm from 'remark-gfm';
 import {deleteSession, getAgentConfig, getArtifacts, getSessions, saveAgentConfig, sendMessage, startAgent, stopAgent, subscribeToEvents, uploadWorkspaceFile} from './api';
 import {ProjectArtifactsPanel} from './ArtifactViews';
 import {ShotActions} from './ShotControls';
-import {runShotAction} from './api';
+import {runShotAction, type CreationMode} from './api';
 import {ComposerModels} from './ComposerModels';
 import {ComposerSkills} from './ComposerSkills';
 import {ResizablePanel} from './ResizablePanel';
@@ -52,6 +52,9 @@ export default function App() {
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [shotAction, setShotAction] = useState<{shot: string; action: string} | null>(null);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('workspace');
+  const [mode, setMode] = useState<CreationMode>('chat');
+  const experimental = mode === 'experimental';
+  const [connecting, setConnecting] = useState(false);
   const selectedRef = useRef('');
   const submitting = useRef(false);
   const artifactRequest = useRef(0);
@@ -79,7 +82,13 @@ export default function App() {
   const filesAwaitingProject = useRef<File[]>([]);
 
   const slashMatches = useMemo(() => matchingSlashCommands(draft), [draft]);
-  const showSlashCommands = shouldShowSlashCommands(draft, chat.busy);
+  const showSlashCommands = !experimental && shouldShowSlashCommands(draft, chat.busy);
+
+  function chooseMode(next: CreationMode, id = selectedSessionId) {
+    setMode(next);
+    setLoadError('');
+    try { window.localStorage.setItem('vimax.mode.' + id, next); } catch { /* private browsing */ }
+  }
 
   useEffect(() => {
     applyTheme(theme);
@@ -113,12 +122,24 @@ export default function App() {
     ++artifactRequest.current;
     try { window.sessionStorage.setItem('vimax.project', id); } catch { /* storage unavailable */ }
     setSelectedSessionId(id);
+    try { setMode(window.localStorage.getItem('vimax.mode.' + id) === 'experimental' ? 'experimental' : 'chat'); }
+    catch { setMode('chat'); }
     setDraftRatio(undefined);
     setArtifacts([]);
     setShotAction(null);
     setChat(createChatState());
     setLoadError('');
   }, []);
+
+  useEffect(() => {
+    // On a new browser, reopen a code-only project in the viewer that produced it.
+    if (!selectedSessionId || chat.busy || connecting || experimental ||
+        !artifacts.some(f => f.path.startsWith('experimental/')) ||
+        artifacts.some(f => /^(idea2video|script2video|novel2video)\//.test(f.path))) return;
+    try {
+      if (!window.localStorage.getItem('vimax.mode.' + selectedSessionId)) setMode('experimental');
+    } catch { /* Respect the current mode when storage is unavailable. */ }
+  }, [artifacts, selectedSessionId, chat.busy, connecting, experimental]);
 
   useEffect(() => {
     let cancelled = false;
@@ -136,6 +157,7 @@ export default function App() {
     return subscribeToEvents(selectedSessionId, (event) => {
       if (selectedRef.current !== selectedSessionId) return;
       if (event.type === 'shot_action' || event.type === 'workspace_snapshot') {
+        if (event.live?.mode) setMode(event.live.mode);
         setShotAction(event.shotAction ?? null);
         if (!event.shotAction) void refreshArtifacts(selectedSessionId);
         if (event.type === 'shot_action') return;
@@ -199,8 +221,9 @@ export default function App() {
     setLoadError('');
     setMobileSidebarOpen(false);
     try {
-      const {sessionId} = await startAgent({newSession: true, projectName});
+      const {sessionId} = await startAgent({newSession: true, projectName, mode});
       selectProject(sessionId);
+      chooseMode(mode, sessionId);
       await refreshSessions();
       setWorkspaceView('workspace');
       setNewProjectOpen(false);
@@ -220,19 +243,21 @@ export default function App() {
     const text = draft.trim();
     if (!text || (chat.busy && !chat.turnId) || uploadingFiles || submitting.current) return;
     submitting.current = true;
+    setConnecting(true);
     const before = selectedRef.current;
     let target = before;
     setLoadError('');
     try {
-      const {sessionId} = chat.busy ? {sessionId: before} : await startAgent(before ? {sessionId: before} : {newSession: true});
+      const {sessionId} = chat.busy ? {sessionId: before} : await startAgent(before ? {sessionId: before, mode} : {newSession: true, mode});
       if (selectedRef.current !== before) return;
       target = sessionId;
       if (!before) {
         selectProject(sessionId);
+        chooseMode(mode, sessionId);
         await refreshSessions();
       }
       const outbound = composeAgentPrompt(text, workspaceUploads.map((file) => file.path));
-      await sendMessage(sessionId, outbound, text, chat.busy ? chat.turnId : undefined, chat.busy ? undefined : draftRatio);
+      await sendMessage(sessionId, outbound, text, chat.busy ? chat.turnId : undefined, chat.busy ? undefined : draftRatio, mode);
       if (!before && selectedRef.current === target) setDraftRatio(draftRatio);
       if (selectedRef.current === target) {
         setDraft((current) => current.trim() === text ? '' : current);
@@ -242,6 +267,7 @@ export default function App() {
       if (selectedRef.current === target) setLoadError(error instanceof Error ? error.message : String(error));
     } finally {
       submitting.current = false;
+      setConnecting(false);
     }
   }
 
@@ -327,7 +353,7 @@ export default function App() {
       />
 
       <main className={`workspace-main${workspaceView === 'workspace' && !hasConversation ? ' is-welcome' : ''}`}>
-        {workspaceView === 'workspace' && <div aria-hidden="true" className={'chat-dot-field' + (hasConversation ? ' is-reading' : '')}/>}
+        {workspaceView === 'workspace' && <div aria-hidden="true" data-mode={mode} className={'chat-dot-field' + (hasConversation ? ' is-reading' : '')}/>}
         {workspaceView === 'workspace' ? (
           <div className="workspace-utility-bar">
             <button className="icon-button mobile-only" onClick={() => setMobileSidebarOpen(true)} aria-label="Open navigation">
@@ -340,13 +366,18 @@ export default function App() {
             )}
             <div className="creation-mode" role="radiogroup" aria-label="Creation mode">
               <label>
-                <input type="radio" name="creation-mode" value="chat" defaultChecked />
+                <input type="radio" name="creation-mode" value="chat" checked={!experimental}
+                  disabled={chat.busy || connecting || !!shotAction} onChange={() => chooseMode('chat')}/>
                 Chat to Video
               </label>
               <label>
-                <input type="radio" name="creation-mode" value="experimental" disabled />
+                <input type="radio" name="creation-mode" value="experimental" checked={experimental}
+                  disabled={chat.busy || connecting || !!shotAction} onChange={() => chooseMode('experimental')}/>
+                Code to Video
+              </label>
+              <label className="mode-preview">
+                <input type="radio" name="creation-mode" value="reserved" disabled/>
                 Experimental
-                <small>Coming soon</small>
               </label>
             </div>
             <div className="workspace-utility-actions">
@@ -379,7 +410,7 @@ export default function App() {
         {workspaceView === 'workspace' ? (
           <div className="conversation" ref={scrollRef}>
             {!hasConversation ? (
-              <EmptyState />
+              <EmptyState experimental={experimental}/>
             ) : (
               <div className="message-stream">
                 {chat.messages.map((message) => <MessageRow key={message.id} message={message} />)}
@@ -419,7 +450,7 @@ export default function App() {
                   void submit();
                 }
               }}
-              placeholder={chat.busy ? 'Guide this turn…' : 'Turn an idea, script, or novel into a video…'}
+              placeholder={chat.busy ? 'Guide this turn…' : experimental ? 'Describe a scene to animate…' : 'Turn an idea, script, or novel into a video…'}
               aria-label="Message ViMax"
               rows={1}
             />
@@ -465,9 +496,9 @@ export default function App() {
               >
                 <Plus size={20} />
               </button>
-              <ComposerModels busy={chat.busy} ratio={draftRatio ?? storedRatio} ratioLocked={ratioLocked}
+              <ComposerModels experimental={experimental} key={mode} busy={chat.busy} ratio={draftRatio ?? storedRatio} ratioLocked={ratioLocked}
                 onRatio={setDraftRatio} onNewProject={openNewProjectDialog} />
-              <ComposerSkills busy={chat.busy}/>
+              {!experimental && <ComposerSkills busy={chat.busy}/>}
               <div className="composer-spacer" />
               {chat.busy && (
                 <button className="send-button stop" onClick={() => void stop()} aria-label="Stop generation" title="Stop generation"><Pause size={17} /></button>
@@ -480,11 +511,12 @@ export default function App() {
         </div>}
       </main>
 
-      <ShotActions.Provider value={{busy: chat.busy || !!shotAction, run: async (shot, action, details) => {
+      <ShotActions.Provider value={{experimental, busy: chat.busy || !!shotAction, run: async (shot, action, details) => {
         await runShotAction(selectedSessionId, shot, action, details);
         await refreshArtifacts(selectedSessionId);
       }}}><ProjectArtifactsPanel
-        key={selectedSessionId}
+        key={selectedSessionId + ':' + mode}
+        experimental={experimental}
         open={panelOpen && workspaceView === 'workspace'}
         artifacts={artifacts}
         generating={shotAction && shotAction.action !== 'edit' ? [...chat.generating, shotAction.shot + (shotAction.action === 'image' ? '/first_frame.png' : '/video.mp4')] : chat.generating}
@@ -574,11 +606,11 @@ function Sidebar({open, mobileOpen, sessions, selectedSessionId, activeView, onT
   );
 }
 
-function EmptyState() {
+function EmptyState({experimental}: {experimental: boolean}) {
   return (
     <section className="empty-state">
       <img className="empty-state-logo" src="/vimax.svg" alt="ViMax" draggable={false} />
-      <h1>What should we create?</h1>
+      <h1>{experimental ? 'What should we animate?' : 'What should we create?'}</h1>
     </section>
   );
 }
@@ -631,6 +663,8 @@ function ActivityToolIcon({tool}: {tool?: string}) {
   const name = (tool || '').toLowerCase();
   const props = {size: 13, strokeWidth: 1.8};
   if (name.includes('narrative_planning') || name.includes('novel_planning')) return <FilePenLine {...props} />;
+  if (name === 'render_code') return <Terminal {...props} />;
+  if (['generate_script', 'design_characters', 'generate_storyboard'].includes(name)) return <FilePenLine {...props} />;
   if (name.includes('render_video')) return <Film {...props} />;
   if (name === 'view_image' || name.includes('image')) return <ImageIcon {...props} />;
   if (name === 'read_json' || name === 'write_json') return <Braces {...props} />;
@@ -864,7 +898,7 @@ function NewProjectDialog({open, name, error, creating, onNameChange, onCancel, 
 function sessionTitle(session?: SessionSummary) {
   if (!session) return 'New video';
   if (session.projectName) return session.projectName;
-  const source = session.idea || session.summary;
+  const source = session.idea || (session.summary === 'Experimental' ? 'Code to Video' : session.summary);
   if (source) return source.length > 38 ? `${source.slice(0, 38).trim()}…` : source;
   return session.sessionId.replace(/^\d{8}-\d{6}-?/, '') || 'Untitled video';
 }

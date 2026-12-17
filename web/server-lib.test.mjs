@@ -6,6 +6,14 @@ import {deleteSession, listSessionArtifacts, nextGenerating, readSessionHistory,
 
 const roots = [];
 
+it('marks only Pi shot outputs as in progress, including code-only shots', () => {
+  const output = 'experimental/scene_1/shots/3/video.mp4';
+  const start = path => nextGenerating([], {type: 'tool_start', tool: {name: 'render_code', output: path}}, 'p');
+  expect(start(output)).toEqual([output]);
+  expect(start('experimental/final_video.mp4')).toEqual([]);
+  expect(nextGenerating([output], {type: 'tool_result', tool_result: {name: 'render_code', ok: false}}, 'p')).toEqual([]);
+});
+
 it('tracks concurrent generation by workflow, scene, shot and media type', () => {
   const step = (current, stage, m = {}) => nextGenerating(current, {type: 'tool_progress', tool: {name: 'vimax_render_video'},
     progress: {stage, metadata: {session_id: 'p', workflow: 'idea2video', scene_idx: 1, shot_idx: 0, frame_type: 'first_frame', ...m}}}, 'p');
@@ -40,6 +48,17 @@ async function fixture() {
 }
 
 describe('web bridge state', () => {
+  it('links experimental thumbnails without exposing them as separate artifacts', async () => {
+    const root = await fixture();
+    const dir = path.join(root, '.working_dir', 'session-1', 'experimental');
+    await mkdir(dir);
+    await writeFile(path.join(dir, 'day.png'), 'image');
+    await writeFile(path.join(dir, '.day.png.thumb.jpg'), 'thumbnail');
+    const files = await listSessionArtifacts(root, 'session-1');
+    expect(files).toHaveLength(1);
+    expect(files[0].previewUrl).toContain('experimental%2F.day.png.thumb.jpg');
+    expect(files[0].url).toContain('experimental%2Fday.png');
+  });
   it('returns sanitized session records', async () => {
     const root = await fixture();
     const state = await readSessionState(root);

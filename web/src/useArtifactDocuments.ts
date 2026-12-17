@@ -1,8 +1,9 @@
 import {useEffect, useRef, useState} from 'react';
 import type {Artifact, JsonValue} from './types';
 
-export function mediaUrl(file: Artifact) {
-  return file.url + (file.url.includes('?') ? '&' : '?') + 'updated=' + encodeURIComponent(file.updatedAt);
+export function mediaUrl(file: Artifact, thumbnail = false) {
+  const url = thumbnail && file.previewUrl ? file.previewUrl : file.url;
+  return url + (url.includes('?') ? '&' : '?') + 'updated=' + encodeURIComponent(file.updatedAt);
 }
 
 export function useArtifactDocuments(files: Artifact[]) {

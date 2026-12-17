@@ -27,5 +27,8 @@
     "typescript": "^5.6.3",
     "vite": "^6.4.3",
     "vitest": "^4.1.12"
+  },
+  "optionalDependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0"
   }
 }

@@ -9,7 +9,8 @@ const fields = [
   {key: 'video', label: 'Video Model', Icon: Film},
 ] as const;
 
-export function ComposerModels({busy, ratio, ratioLocked, onRatio, onNewProject}: {
+export function ComposerModels({busy, ratio, ratioLocked, onRatio, onNewProject, experimental}: {
+  experimental?: boolean;
   busy: boolean; ratio: string; ratioLocked: boolean; onRatio: (value: string) => void; onNewProject: () => void;
 }) {
   const [open, setOpen] = useState<'models' | 'ratio' | null>(null);
@@ -35,7 +36,7 @@ export function ComposerModels({busy, ratio, ratioLocked, onRatio, onNewProject}
       onClick={() => setOpen(open === 'models' ? null : 'models')}>
       <SlidersHorizontal size={15} /><span>Models</span><ChevronDown size={12} />
     </button>
-    {open === 'models' && !busy && <ModelOptions onSaved={(c) => {
+    {open === 'models' && !busy && <ModelOptions experimental={experimental} onSaved={(c) => {
       if (!ratioLocked && !c.aspectRatios.includes(ratio)) onRatio(c.aspectRatios[0]);
       close();
     }} />}
@@ -80,7 +81,7 @@ function RatioOptions({ratio, busy, locked, onChoose, onNew}: {
   </section>;
 }
 
-function ModelOptions({onSaved}: {onSaved: (config: AgentConfig) => void}) {
+function ModelOptions({onSaved, experimental}: {onSaved: (config: AgentConfig) => void; experimental?: boolean}) {
   const [models, setModels] = useState<AgentConfig['models']>();
   const [draft, setDraft] = useState<Partial<Record<ModelKind, string>>>({});
   const [custom, setCustom] = useState<Partial<Record<ModelKind, boolean>>>({});
@@ -102,7 +103,7 @@ function ModelOptions({onSaved}: {onSaved: (config: AgentConfig) => void}) {
   }
   return <form id="composer-model-options" className="model-options" aria-label="Workspace models"
     onSubmit={(event) => { event.preventDefault(); void save(); }}>
-    {models ? fields.map(({key, label, Icon}) => <div key={key} className="model-field">
+    {models ? fields.filter(f => !experimental || f.key !== 'video').map(({key, label, Icon}) => <div key={key} className="model-field">
       <label htmlFor={'model-' + key}><Icon size={15} />{label}</label>
       <select id={'model-' + key} disabled={saving || models[key].locked}
         title={models[key].locked ? 'Set by VIMAX_' + key.toUpperCase() + '_MODEL' : undefined}

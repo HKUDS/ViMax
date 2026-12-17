@@ -28,6 +28,7 @@ export type AgentConfig = {
 export type ModelKind = 'llm' | 'image' | 'video';
 
 export type Artifact = {
+  previewUrl?: string;
   path: string;
   name: string;
   kind: 'image' | 'video' | 'document';
@@ -60,7 +61,7 @@ export type AgentEvent = {
   shotAction?: {shot: string; action: 'edit' | 'video' | 'image'} | null;
   id?: string;
   messages?: Message[];
-  live?: {text: string; turnId?: string; events: AgentEvent[]; generating?: string[]} | null;
+  live?: {text: string; mode?: 'chat' | 'experimental'; turnId?: string; events: AgentEvent[]; generating?: string[]} | null;
   generating?: string[];
   type?: string;
   turn_id?: string;

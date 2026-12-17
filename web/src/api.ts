@@ -62,12 +62,14 @@ export async function getJsonArtifact(artifact: Artifact): Promise<JsonValue> {
   return payload as JsonValue;
 }
 
-export async function startAgent(options: {sessionId?: string; newSession?: boolean; projectName?: string}) {
+export type CreationMode = 'chat' | 'experimental';
+
+export async function startAgent(options: {sessionId?: string; newSession?: boolean; projectName?: string; mode?: CreationMode}) {
   return request<{ok: boolean; sessionId: string}>('/api/agent/start', {method: 'POST', body: JSON.stringify(options)});
 }
 
-export async function sendMessage(sessionId: string, text: string, displayText: string, steerTurnId?: string, aspectRatio?: string) {
-  return request<{ok: boolean}>('/api/messages', {method: 'POST', body: JSON.stringify({sessionId, text, displayText, steerTurnId, aspectRatio})});
+export async function sendMessage(sessionId: string, text: string, displayText: string, steerTurnId?: string, aspectRatio?: string, mode: CreationMode = 'chat') {
+  return request<{ok: boolean}>('/api/messages', {method: 'POST', body: JSON.stringify({sessionId, text, displayText, steerTurnId, aspectRatio, mode})});
 }
 
 export async function stopAgent(sessionId: string, turnId?: string) {

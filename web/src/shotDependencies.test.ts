@@ -3,6 +3,13 @@ import {shotDependencies} from './shotDependencies';
 import {castGroups, castMembers} from './characters';
 import type {Artifact} from './types';
 
+it('pairs experimental character views by index even if the cast is renamed', () => {
+  const front = {kind: 'image', path: 'experimental/character_portraits/1/front.png'} as Artifact;
+  const groups = castGroups([{name: 'characters.json', path: 'experimental/characters.json'} as Artifact, front]);
+  const members = castMembers([{idx: 0, name: 'Kai'}, {idx: 1, name: 'Mira'}], groups[0].portraits);
+  expect(members.map(m => m.images)).toEqual([[], [front]]);
+});
+
 describe('shot graph', () => {
   it('links camera parents and same-camera references, not chronological neighbors', () => {
     const root = 'idea2video/scene_1/';

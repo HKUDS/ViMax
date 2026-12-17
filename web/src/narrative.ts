@@ -4,6 +4,10 @@ import {isJsonObject} from './artifactPresentation';
 export function narrativeLabel(file: Artifact) {
   if (file.kind !== 'document') return;
   const path = file.path;
+  if (/^experimental\/script\.(md|json|txt)$/.test(path)) return 'Code to Video screenplay';
+  if (/^experimental\/(?:draft_script|script_draft)\.(md|json|txt)$/.test(path)) return 'First draft';
+  if (/^experimental\/revision_notes\.(md|txt)$/.test(path)) return 'Revision notes';
+  if (/^experimental\/story\.(md|txt)$/.test(path)) return 'Code to Video story';
   if (path === 'idea2video/story.txt') return 'Story';
   if (/^(idea2video\/script\.json|script2video\/script\.txt)$/.test(path)) return 'Screenplay';
   if (path === 'novel2video/novel/novel_compressed.txt') return 'Synopsis';

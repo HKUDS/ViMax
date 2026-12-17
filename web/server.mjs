@@ -40,6 +40,7 @@ const uploadMaxBytes = Number.isFinite(configuredUploadLimit) && configuredUploa
 const subscribers = new Set();
 let agentProcess = null;
 let activeSessionId = '';
+let activeMode = 'chat';
 let opening = null;
 let pending = null;
 let turnVersion = 0;
@@ -151,16 +152,30 @@ const server = createServer(async (request, response) => {
     }
     if (url.pathname === '/api/agent/start' && request.method === 'POST') {
       const body = await readJsonBody(request);
+      const mode = body.mode ?? 'chat';
+      if (!['chat', 'experimental'].includes(mode)) return sendJson(response, 400, {error: 'Invalid creation mode.'});
+      if (mode === 'experimental') {
+        if (!request.headers['content-type']?.startsWith('application/json') ||
+            (request.headers.origin && request.headers.origin !== url.origin)) return sendJson(response, 403, {error: 'Expected same-origin JSON.'});
+        const [major, minor] = process.versions.node.split('.').map(Number);
+        if (major < 22 || (major === 22 && minor < 19)) return sendJson(response, 409, {error: 'Code to Video requires Node.js 22.19 or newer.'});
+        if (!existsSync(path.join(webRoot, 'node_modules/@earendil-works/pi-coding-agent/package.json'))) {
+          return sendJson(response, 409, {error: 'Install Pi in web with npm install --include=optional.'});
+        }
+      }
       const sessionId = typeof body.sessionId === 'string' ? body.sessionId : '';
       const projectName = typeof body.projectName === 'string' ? body.projectName.trim() : '';
       if (projectName.length > 64) {
         return sendJson(response, 400, {error: 'Project name must be 64 characters or fewer'});
       }
-      const id = await startAgent({newSession: body.newSession === true, sessionId, projectName});
+      const id = await startAgent({newSession: body.newSession === true, sessionId, projectName, mode});
       return sendJson(response, 200, {ok: true, sessionId: id});
     }
     if (url.pathname === '/api/messages' && request.method === 'POST') {
       const body = await readJsonBody(request);
+      if ((body.mode ?? 'chat') !== activeMode) return sendJson(response, 409, {error: 'Creation mode changed. Reconnect to the project.'});
+      if (activeMode === 'experimental' && (!request.headers['content-type']?.startsWith('application/json') ||
+          (request.headers.origin && request.headers.origin !== url.origin))) return sendJson(response, 403, {error: 'Expected same-origin JSON.'});
       const text = String(body.text || '').trim();
       if (!text) return sendJson(response, 400, {error: 'Message text is required'});
       if (/[\r\n]/.test(text)) return sendJson(response, 400, {error: 'Expected a single prompt line'});
@@ -178,7 +193,7 @@ const server = createServer(async (request, response) => {
       if (!body.sessionId || body.sessionId !== activeSessionId || savingConfig || opening || shotAction || !agentProcess?.stdin.writable || pending) {
         return sendJson(response, 409, {error: 'The project is busy or not connected'});
       }
-      pending = {sessionId: activeSessionId, text: String(body.displayText || text), events: []};
+      pending = {sessionId: activeSessionId, mode: activeMode, text: String(body.displayText || text), events: []};
       turnVersion++;
       broadcast({type: 'user_message', message: pending.text});
       agentProcess.stdin.write(JSON.stringify({kind: 'prompt', text, configVersion, sessionId: activeSessionId, aspectRatio: body.aspectRatio, skills}) + '\n');
@@ -226,12 +241,15 @@ server.listen(port, host, () => {
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
-async function startAgent({newSession, sessionId, projectName = ''}) {
+async function startAgent({newSession, sessionId, projectName = '', mode}) {
   if (shotAction) throw Object.assign(new Error('Wait for the shot action to finish.'), {statusCode: 409});
   if (savingConfig) throw Object.assign(new Error('Settings are being saved'), {statusCode: 409});
   if (newSession && sessionId) throw new Error('Choose either a new or existing session');
   if (!newSession && !sessionId) throw Object.assign(new Error('A project is required'), {statusCode: 400});
-  if (!newSession && agentProcess && activeSessionId === sessionId) return opening?.promise ?? sessionId;
+  if (!newSession && agentProcess && activeSessionId === sessionId && mode === activeMode) return opening?.promise ?? sessionId;
+  if (!newSession && mode === 'experimental' && !(await readSessionState(repoRoot)).sessions.some(s => s.sessionId === sessionId)) {
+    throw Object.assign(new Error('Project not found'), {statusCode: 404});
+  }
   if (pending || opening) throw Object.assign(new Error('Another project is running. Wait for it to finish or stop it first.'), {statusCode: 409});
   stopAgent('switch');
   const {command, args} = agentCommand();
@@ -241,10 +259,15 @@ async function startAgent({newSession, sessionId, projectName = ''}) {
       ? ['--session', sessionId]
       : [];
   activeSessionId = sessionId;
+  activeMode = mode;
   const agentEntry = process.env.VIMAX_AGENT_ENTRY || 'main_agent.py';
-  const child = spawn(command, [...args, agentEntry, '--jsonl', '--stdin-repl', '--web-bridge', ...sessionArgs], {
+  const experiment = mode === 'experimental';
+  const workerArgs = experiment
+    ? [path.join(webRoot, 'experimental.mjs'), JSON.stringify({sessionId, projectName, python: pythonCommand()})]
+    : [...args, agentEntry, '--jsonl', '--stdin-repl', '--web-bridge', ...sessionArgs];
+  const child = spawn(experiment ? process.execPath : command, workerArgs, {
     cwd: repoRoot,
-    env: process.env,
+    env: experiment ? {...process.env, PYTHONPATH: [path.dirname(webRoot), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter)} : process.env,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   agentProcess = child;
@@ -269,7 +292,7 @@ async function startAgent({newSession, sessionId, projectName = ''}) {
   });
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', (chunk) => {
-    if (agentProcess !== child) return;
+    if (agentProcess !== child || experiment) return;
     for (const line of String(chunk).split(/\r?\n/)) {
       if (line.trim()) broadcast({type: 'terminal', stream: 'stderr', line});
     }
@@ -506,7 +529,9 @@ async function streamArtifact(request, response, sessionId, relativePath) {
     handle = await open(filePath, 'r');
     const info = await handle.stat();
     if (!info.isFile()) return sendJson(response, 404, {error: 'Artifact not found'});
-    const headers = {'Content-Type': artifactContentType(filePath), 'Cache-Control': 'private, max-age=60', 'Accept-Ranges': 'bytes'};
+    // Project SVGs are editable source, not trusted site assets.
+    const contentType = /\.svg$/i.test(filePath) ? 'text/plain; charset=utf-8' : artifactContentType(filePath);
+    const headers = {'Content-Type': contentType, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=60', 'Accept-Ranges': 'bytes'};
     const range = request.headers.range;
     let start = 0, end = info.size - 1;
     if (range) {

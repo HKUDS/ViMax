@@ -5,7 +5,7 @@ type CastGroup = {scope: string; document?: Artifact; portraits: Artifact[]};
 
 export function castGroups(files: Artifact[]): CastGroup[] {
   const groups: CastGroup[] = [];
-  for (const workflow of ['idea2video', 'script2video', 'novel2video']) {
+  for (const workflow of ['idea2video', 'script2video', 'novel2video', 'experimental']) {
     const items = files.filter(f => f.path.startsWith(workflow + '/'));
     const portraits = items.filter(f => f.kind === 'image' && f.path.includes('/character_portraits/'));
     const docs = items.filter(f => f.name === 'characters.json');
@@ -38,6 +38,7 @@ export function castMembers(document: JsonValue, portraits: Artifact[]) {
     const safe = name.replace(/[^\p{L}\p{N}_ .-]/gu, '_').trim().replace(/^\.+/, '') || 'unnamed';
     const images = portraits.filter(f => {
       const suffix = f.path.split('/character_portraits/')[1];
+      if (f.path.startsWith('experimental/')) return suffix?.startsWith(index + '/') || false;
       return suffix?.startsWith(index + '_' + safe + '/') || suffix?.startsWith(name + '/') ||
         suffix?.replace(/\.[^.]+$/, '') === 'base/character_' + index + '_' + safe;
     });
