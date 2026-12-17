@@ -141,6 +141,8 @@ def api_provider_from_base_url(base_url: str) -> str:
         return "google"
     if "openrouter.ai" in normalized:
         return "openrouter"
+    if "imagine.art" in normalized:
+        return "imagineart"
     if "yunwu.ai" in normalized:
         return "yunwu"
     return ""
