@@ -66,7 +66,7 @@ export default function App() {
   const [draft, setDraft] = useState('');
   const [draftRatio, setDraftRatio] = useState<string>();
   const storedRatio = sessions.find((s) => s.sessionId === selectedSessionId)?.aspectRatio || '16:9';
-  const ratioLocked = artifacts.some((a) => /^(idea2video|script2video|novel2video)\//.test(a.path) && a.kind !== 'document');
+  const ratioLocked = artifacts.some((a) => /^(idea2video|script2video|novel2video|experimental)\//.test(a.path) && a.kind !== 'document');
   const [workspaceUploads, setWorkspaceUploads] = useState<WorkspaceUpload[]>([]);
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -130,6 +130,13 @@ export default function App() {
     setChat(createChatState());
     setLoadError('');
   }, []);
+
+  useEffect(() => {
+    if (!ratioLocked || !draftRatio || chat.busy) return;
+    // Media may arrive after a draft choice, or a stopped turn may have saved it without a session event.
+    setDraftRatio(undefined);
+    if (draftRatio !== storedRatio) void refreshSessions().catch((error) => setLoadError(String(error)));
+  }, [ratioLocked, draftRatio, storedRatio, chat.busy, refreshSessions]);
 
   useEffect(() => {
     // On a new browser, reopen a code-only project in the viewer that produced it.

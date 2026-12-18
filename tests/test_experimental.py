@@ -39,6 +39,32 @@ def test_current_project_only(project):
         tool("vimax_render_video")
 
 
+@pytest.mark.parametrize("media", ["scene_0/shots/0/first_frame.png", "scene_0/shots/0/video.mp4", "final_video.mp4"])
+def test_project_ratio_locks_after_rendering(project, media):
+    root, tool = project
+    tool("write_file", path="experimental/script.md", content="A sunrise.")
+    (root / "uploads").mkdir()
+    (root / "uploads/ref.png").touch()
+    assert tool("begin", aspectRatio="9:16")["ratio"] == "9:16"
+
+    rendered = root / "experimental" / media
+    rendered.parent.mkdir(parents=True, exist_ok=True)
+    rendered.touch()
+    with pytest.raises(ValueError, match="already has rendered media"):
+        tool("begin", aspectRatio="16:9")
+    assert tool("begin")["ratio"] == "9:16"
+    assert tool("begin", aspectRatio="9:16")["ratio"] == "9:16"
+
+
+@pytest.mark.parametrize("path", [".render-stopped/video.mp4", ".cover.png.thumb.jpg", "clip.mp4/script.py"])
+def test_scratch_files_and_directories_do_not_lock_the_ratio(project, path):
+    root, tool = project
+    scratch = root / "experimental" / path
+    scratch.parent.mkdir(parents=True)
+    scratch.touch()
+    assert tool("begin", aspectRatio="9:16")["ratio"] == "9:16"
+
+
 def test_optional_planning_steps_accept_agent_revisions(project, monkeypatch):
     from agents import Screenwriter, CharacterExtractor, StoryboardArtist
     from agent_runtime import vimax_adapters
