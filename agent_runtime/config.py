@@ -141,6 +141,10 @@ def api_provider_from_base_url(base_url: str) -> str:
         return "google"
     if "openrouter.ai" in normalized:
         return "openrouter"
+    # Exact host only: the ImagineArt key must never go to a lookalike
+    # such as api.imagine.art.evil.com.
+    if normalized.rstrip("/") in {"https://api.imagine.art", "https://api.imagine.art/v1"}:
+        return "imagineart"
     if "yunwu.ai" in normalized:
         return "yunwu"
     return ""
