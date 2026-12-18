@@ -239,6 +239,7 @@ export async function readSessionArtifacts(repoRoot, sessionId) {
         /^experimental\/(script\.(md|txt|json)|draft_script\.json|revision_notes\.md|story\.(md|txt)|final_video\.mp4|scene_\d+\/shots\/\d+\/preview\.png)$/.test(relativePath) ||
         /^(idea2video\/(story\.txt|script\.json)|script2video\/script\.txt|novel2video\/(novel\/novel(?:_compressed)?\.txt|events\/event_\d+\.json|scenes\/event_\d+\/scene_\d+\.json))$/.test(relativePath) ||
         /^(storyboard|camera_tree|characters|novel_characters_after_event_\d+|(?:first|last)_frame_selector_output)\.json$/.test(entry.name)
+        || /^(script2video|idea2video\/scene_\d+|novel2video\/videos\/event_\d+\/scene_\d+)\/shots\/\d+\/shot_description\.json$/.test(relativePath)
         || (kind === 'image' && relativePath.includes('/character_portraits/'))
         || (kind !== 'document' && /\/shots\/\d+\/(first_frame|video)\.[^.]+$/i.test(relativePath))
       );
