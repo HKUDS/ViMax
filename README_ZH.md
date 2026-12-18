@@ -18,7 +18,7 @@
     <img src="https://img.shields.io/badge/Python-3.12-00d9ff?style=flat-square&logo=python&logoColor=white&labelColor=1a1a2e">
 	<a href="https://github.com/astral-sh/uv"><img src="https://img.shields.io/badge/uv-Ready-ff6b6b?style=flat-square&logo=uv&logoColor=white&labelColor=1a1a2e"></a>
 	<img src="https://img.shields.io/badge/License-MIT-4ecdc4?style=flat-square&logo=opensourceinitiative&logoColor=white" alt="MIT License">
-    <a href="https://github.com/HKUDS/ViMax/releases/tag/v1.4.0"><img src="https://img.shields.io/badge/Version-v1.4.0-2563eb?style=flat-square&labelColor=1a1a2e" alt="ViMax v1.4.0"></a>
+    <a href="https://github.com/HKUDS/ViMax/releases/tag/v1.4.1"><img src="https://img.shields.io/badge/Version-v1.4.1-2563eb?style=flat-square&labelColor=1a1a2e" alt="ViMax v1.4.1"></a>
     <a href='https://www.youtube.com/@AI-Creator-is-here'><img src='https://img.shields.io/badge/YouTube-ff0000?style=flat-square&logo=youtube&logoColor=white&labelColor=1a1a2e' /></a>
     <a href='https://arxiv.org/abs/2606.07649'><img src='https://img.shields.io/badge/arXiv-2606.07649-b31b1b?style=flat-square&logo=arxiv&logoColor=white&labelColor=1a1a2e' /></a>
   </p>
@@ -43,14 +43,21 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## 动态
 
+- **2026-12-18** **ViMax 1.4.1** 在 **Code to Video** 生成首张图片或首段视频后锁定项目画幅，避免后续镜头混用横屏和竖屏。（[PR #104](https://github.com/HKUDS/ViMax/pull/104)）
 - **2026-12-17** **ViMax 1.4.0** 在 Web UI 中新增 [**Code to Video**](web/README.md#code-to-video) 模式。Pi 可以自行设计分镜，也可以修改已有分镜，再编写代码在本地逐镜渲染并合成影片，无需调用视频生成模型。
 - **2026-12-16** 提升渲染稳定性，修复机位依赖导致的死锁问题，并加强项目恢复时的机位树完整性校验。（[PR #100](https://github.com/HKUDS/ViMax/pull/100)）
 - **2026-12-15** 🎬 Web UI 聊天区顶部新增模式切换，默认选中 **Chat to Video**。
 - **2026-12-14** 🛠️ 提升渲染稳定性，避免下载中断导致关键帧和视频片段残缺。（[PR #99](https://github.com/HKUDS/ViMax/pull/99)）
 - **2026-12-11** 🚀 **ViMax 1.3.0：** 在聊天中切换模型和画幅，随时补充指令；对话时可在侧栏查看剧本与分镜，修改单个镜头的提示词，只重新生成该镜头的关键帧或视频。新增脚本化 CLI、可选的 Bash 工具与提示词技能，并接入 Nano Banana 3、HappyWan 和 MiniMax M4。
 - **2026-12-06** 🎬 新增 **MiniMax H3 Max** 视频模型，支持文生视频和图生视频，可指定首尾关键帧。
+
+<details>
+<summary>往期动态</summary>
+
 - **2026-07-20** 🚀 **ViMax v1.2.0** 发布 Web UI，支持命名项目、Agent Loop 对话、产物与分镜预览、渲染检查点、文件上传、供应商设置和深色模式。
 - **2026-07-17** 🎬 新增 OpenRouter GPT Image 2 图像生成与 Seedance 2.0 Fast 视频生成支持。
+
+</details>
 
 ## 视频演示
 
@@ -75,17 +82,6 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 </td>
 <td align="center" width="33%">
   <video src="https://github.com/user-attachments/assets/2624a3f0-9f66-4fa4-b527-45c0ea0353fc" controls width="100%"></video>
-</td>
-</tr>
-<tr>
-<td align="center" width="33%">
-  <video src="https://github.com/user-attachments/assets/5dbb80f7-aff0-4211-940c-a898f91fb80c" controls width="100%"></video>
-</td>
-<td align="center" width="33%">
-  <video src="https://github.com/user-attachments/assets/cc0b0bcd-e7db-4839-950b-0b03949637bd" controls width="100%"></video>
-</td>
-<td align="center" width="33%">
-  <video src="https://github.com/user-attachments/assets/85919b59-80f0-461a-af7e-a93d3fb412fc" controls width="100%"></video>
 </td>
 </tr>
 </table>

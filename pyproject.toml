@@ -1,6 +1,6 @@
 [project]
 name = "vimax"
-version = "1.4.0"
+version = "1.4.1"
 description = "Agentic video generation with idea, script, novel, TUI, and Web UI workflows"
 readme = "readme.md"
 requires-python = ">=3.12"
