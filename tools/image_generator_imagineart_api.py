@@ -27,7 +27,10 @@ _EDITABLE_MODELS = {
     "gpt-image-2.6-flare",
     "gpt-image-2.6-sunburst",
 }
-_MAX_REFERENCE_IMAGES = 3
+# Reference-image caps from the catalog: the ImagineArt and Grok edit
+# variants take 3, the other edit variants take 10.
+_MAX_REFERENCE_IMAGES = {"imagineart-2.0-edit": 3, "grok-imagine-2.0-edit": 3}
+_DEFAULT_MAX_REFERENCE_IMAGES = 10
 
 
 class ImageGeneratorImagineArtAPI:
@@ -61,6 +64,11 @@ class ImageGeneratorImagineArtAPI:
     ) -> ImageOutput:
         references = list(reference_image_paths or [])
         model = self._resolve_model(references)
+        max_references = _MAX_REFERENCE_IMAGES.get(model, _DEFAULT_MAX_REFERENCE_IMAGES)
+        if len(references) > max_references:
+            raise ValueError(
+                f"{model} accepts at most {max_references} reference images, got {len(references)}"
+            )
         if self.rate_limiter is not None:
             await self.rate_limiter.acquire()
 
@@ -74,7 +82,7 @@ class ImageGeneratorImagineArtAPI:
                 model_input[field] = kwargs[field]
         if references:
             model_input["image_urls"] = [
-                await self._client.upload_image(path) for path in references[:_MAX_REFERENCE_IMAGES]
+                await self._client.upload_image(path) for path in references
             ]
 
         progress = kwargs.get("progress")

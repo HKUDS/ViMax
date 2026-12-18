@@ -161,8 +161,24 @@ class ImagineArtGeneratorTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, "generation failed"):
                 await generator.generate_single_video("Waves", [])
 
+    async def test_image_rejects_too_many_references(self):
+        generator = ImageGeneratorImagineArtAPI(api_key="<redacted>")
+        with self.assertRaisesRegex(ValueError, "at most 3 reference images"):
+            await generator.generate_single_image(
+                "Same character", [f"https://example.com/{i}.png" for i in range(4)]
+            )
+
+    async def test_video_rejects_last_frame_for_kling_2_6_pro(self):
+        generator = VideoGeneratorImagineArtAPI(api_key="<redacted>", model="kling-2.6-pro")
+        with self.assertRaisesRegex(ValueError, "does not accept a last frame"):
+            await generator.generate_single_video(
+                "A slow pan",
+                ["https://example.com/first.png", "https://example.com/last.png"],
+            )
+
     def test_provider_detection(self):
         self.assertEqual(api_provider_from_base_url("https://api.imagine.art/v1"), "imagineart")
+        self.assertEqual(api_provider_from_base_url("https://api.imagine.art.evil.com/v1"), "")
         self.assertEqual(api_provider_from_base_url("https://openrouter.ai/api/v1"), "openrouter")
 
 

@@ -25,7 +25,17 @@ _FRAME_MODELS = {
 }
 # Frame variants whose input schema has no aspect_ratio field. ImagineArt
 # rejects unknown fields, so it must not be sent for these.
-_NO_ASPECT_RATIO_MODELS = {"kling-4.5-frames"}
+_NO_ASPECT_RATIO_MODELS = {
+    "kling-4.5-frames",
+    "imagineart-frame-1.0",
+    "imagineart-video-upscale",
+    # These accept only "adaptive" (the frames decide the ratio), so
+    # sending the caller's ratio would be rejected; omit it instead.
+    "seedance-2.5-frames",
+    "seedance-2.5-flash-frames",
+}
+# Frame variants with no end_image_url input in the catalog.
+_NO_END_FRAME_MODELS = {"kling-2.6-pro-frames"}
 
 
 class VideoGeneratorImagineArtAPI:
@@ -63,6 +73,8 @@ class VideoGeneratorImagineArtAPI:
         if len(references) > 2:
             raise ValueError("ImagineArt video generation supports at most first and last frame images")
         model = self._resolve_model(references)
+        if len(references) == 2 and model in _NO_END_FRAME_MODELS:
+            raise ValueError(f"{model} does not accept a last frame on ImagineArt")
 
         model_input: dict[str, Any] = {"prompt": prompt}
         if aspect_ratio and model not in _NO_ASPECT_RATIO_MODELS:
