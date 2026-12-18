@@ -1,4 +1,9 @@
 {
+  "renderedMedia": {
+    "workflows": ["idea2video", "script2video", "novel2video", "experimental"],
+    "image": [".png", ".jpg", ".jpeg", ".webp", ".gif"],
+    "video": [".mp4", ".webm", ".mov"]
+  },
   "profiles": {
     "widePortrait": ["16:9", "9:16"],
     "nanoBanana3": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "2:3", "3:2", "4:5", "5:4", "1:4", "4:1", "1:8", "8:1"],

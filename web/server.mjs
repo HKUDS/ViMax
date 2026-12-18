@@ -12,7 +12,7 @@ import {
   appRoot,
   artifactContentType,
   deleteSession,
-  listSessionArtifacts,
+  readSessionArtifacts,
   nextGenerating,
   readSessionHistory,
   readSessionState,
@@ -111,7 +111,7 @@ const server = createServer(async (request, response) => {
       return sendJson(response, 200, {messages: await readSessionHistory(repoRoot, url.searchParams.get('session') || '')});
     }
     if (url.pathname === '/api/artifacts' && request.method === 'GET') {
-      return sendJson(response, 200, {artifacts: await listSessionArtifacts(repoRoot, url.searchParams.get('session') || '')});
+      return sendJson(response, 200, await readSessionArtifacts(repoRoot, url.searchParams.get('session') || ''));
     }
     if (url.pathname === '/api/artifact' && request.method === 'GET') {
       return await streamArtifact(request, response, url.searchParams.get('session') || '', url.searchParams.get('path') || '');

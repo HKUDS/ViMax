@@ -160,23 +160,15 @@ class SessionIndex:
 
     @_synchronized
     def set_aspect_ratio(self, session_id: str, ratio: str) -> None:
-        from .framing import check_ratio
+        from .framing import check_ratio, has_rendered_media
 
         data = self.load()
         record = data["sessions"][self._normalize_session_id(session_id)]
         if ratio == record.get("aspect_ratio", "16:9"):
             return
         check_ratio(ratio, self.workspace_root)
-        root = self.working_dir(session_id)
-        for workflow in ("idea2video", "script2video", "novel2video", "experimental"):
-            # Match the Web artifact list, excluding thumbnails and interrupted render scratch files.
-            if any(
-                p.suffix.lower() in {".mp4", ".png", ".jpg", ".webp"}
-                and not any(part.startswith(".") for part in p.relative_to(root).parts)
-                and not p.is_symlink() and p.is_file()
-                for p in (root / workflow).rglob("*")
-            ):
-                raise ValueError("This project already has rendered media. Choose a new project to change its aspect ratio.")
+        if has_rendered_media(self.working_dir(session_id)):
+            raise ValueError("This project already has rendered media. Choose a new project to change its aspect ratio.")
         record["aspect_ratio"] = ratio
         self.save(data)
 

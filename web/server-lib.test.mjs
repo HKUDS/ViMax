@@ -2,7 +2,7 @@ import {mkdtemp, mkdir, readFile, stat, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {afterEach, describe, expect, it} from 'vitest';
-import {deleteSession, listSessionArtifacts, nextGenerating, readSessionHistory, readSessionState, resolveArtifactPath, storeWorkspaceUpload} from './server-lib.mjs';
+import {deleteSession, listSessionArtifacts, nextGenerating, readSessionArtifacts, readSessionHistory, readSessionState, resolveArtifactPath, storeWorkspaceUpload} from './server-lib.mjs';
 
 const roots = [];
 
@@ -48,6 +48,39 @@ async function fixture() {
 }
 
 describe('web bridge state', () => {
+  it('keeps the ratio editable for scripts, uploads and render scratch files', async () => {
+    const root = await fixture();
+    const dir = path.join(root, '.working_dir', 'session-1');
+    await mkdir(path.join(dir, 'experimental/.render-stopped'), {recursive: true});
+    await writeFile(path.join(dir, 'experimental/script.md'), 'Sunrise');
+    await writeFile(path.join(dir, 'experimental/.render-stopped/video.mp4'), 'partial');
+    await writeFile(path.join(dir, 'experimental/.cover.png.thumb.jpg'), 'thumbnail');
+    await storeWorkspaceUpload(root, 'session-1', 'ref.png', Buffer.from('reference'));
+    expect((await readSessionArtifacts(root, 'session-1')).ratioLocked).toBe(false);
+  });
+
+  it.each(['first_frame.png', 'video.mp4', 'still.JPEG', 'animation.gif', 'clip.webm', 'clip.mov'])(
+    'locks the ratio for Code to Video media: %s', async name => {
+      const root = await fixture();
+      const dir = path.join(root, '.working_dir', 'session-1', 'experimental', 'scene_0', 'shots', '0');
+      await mkdir(dir, {recursive: true});
+      await writeFile(path.join(dir, name), 'media');
+      expect((await readSessionArtifacts(root, 'session-1')).ratioLocked).toBe(true);
+    },
+  );
+
+  it('locks the ratio even when the render is beyond the artifact list limit', async () => {
+    const root = await fixture();
+    const dir = path.join(root, '.working_dir', 'session-1', 'experimental');
+    await mkdir(dir);
+    await Promise.all(Array.from({length: 400}, (_, i) => writeFile(path.join(dir, i + '.md'), 'notes')));
+    await writeFile(path.join(dir, 'z.png'), 'render');
+    const {artifacts, ratioLocked} = await readSessionArtifacts(root, 'session-1');
+    expect(artifacts).toHaveLength(400);
+    expect(artifacts.every(a => a.kind === 'document')).toBe(true);
+    expect(ratioLocked).toBe(true);
+  });
+
   it('links experimental thumbnails without exposing them as separate artifacts', async () => {
     const root = await fixture();
     const dir = path.join(root, '.working_dir', 'session-1', 'experimental');

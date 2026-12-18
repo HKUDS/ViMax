@@ -29,7 +29,7 @@ export async function getHistory(sessionId: string) {
 }
 
 export async function getArtifacts(sessionId: string) {
-  return request<{artifacts: Artifact[]}>(`/api/artifacts?session=${encodeURIComponent(sessionId)}`);
+  return request<{artifacts: Artifact[]; ratioLocked: boolean}>(`/api/artifacts?session=${encodeURIComponent(sessionId)}`);
 }
 
 export function runShotAction(sessionId: string, shot: string, action: 'edit' | 'image' | 'video', details = {}) {

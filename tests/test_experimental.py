@@ -39,7 +39,10 @@ def test_current_project_only(project):
         tool("vimax_render_video")
 
 
-@pytest.mark.parametrize("media", ["scene_0/shots/0/first_frame.png", "scene_0/shots/0/video.mp4", "final_video.mp4"])
+@pytest.mark.parametrize("media", [
+    "scene_0/shots/0/first_frame.png", "scene_0/shots/0/video.mp4", "final_video.mp4",
+    "still.JPEG", "animation.gif", "clip.webm", "clip.mov",
+])
 def test_project_ratio_locks_after_rendering(project, media):
     root, tool = project
     tool("write_file", path="experimental/script.md", content="A sunrise.")
@@ -62,6 +65,18 @@ def test_scratch_files_and_directories_do_not_lock_the_ratio(project, path):
     scratch = root / "experimental" / path
     scratch.parent.mkdir(parents=True)
     scratch.touch()
+    assert tool("begin", aspectRatio="9:16")["ratio"] == "9:16"
+
+
+def test_linked_media_does_not_lock_the_ratio(project):
+    root, tool = project
+    uploads = root / "uploads"
+    uploads.mkdir()
+    (uploads / "ref.png").touch()
+    output = root / "experimental"
+    output.mkdir()
+    (output / "ref.png").symlink_to(uploads / "ref.png")
+    (output / "refs").symlink_to(uploads, target_is_directory=True)
     assert tool("begin", aspectRatio="9:16")["ratio"] == "9:16"
 
 

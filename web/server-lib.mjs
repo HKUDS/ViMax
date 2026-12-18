@@ -8,8 +8,10 @@ const entry = process.env.VIMAX_AGENT_ENTRY || '';
 export const appRoot = path.isAbsolute(entry) && existsSync(path.join(path.dirname(entry), 'main_cli.py'))
   ? path.dirname(entry) : path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 
-const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
-const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mov']);
+export const frameFormats = JSON.parse(await readFile(path.join(appRoot, 'agent_runtime/frame_formats.json'), 'utf8'));
+const WORKFLOWS = new Set(frameFormats.renderedMedia.workflows);
+const IMAGE_EXTENSIONS = new Set(frameFormats.renderedMedia.image);
+const VIDEO_EXTENSIONS = new Set(frameFormats.renderedMedia.video);
 const TEXT_EXTENSIONS = new Set(['.txt', '.md', '.json', '.cpp', '.py', '.sh', '.glsl', '.h', '.svg']);
 
 // Keep active slots separately from the bounded chat replay, which coalesces progress messages.
@@ -194,8 +196,13 @@ function displayUserInput(value) {
 }
 
 export async function listSessionArtifacts(repoRoot, sessionId) {
+  return (await readSessionArtifacts(repoRoot, sessionId)).artifacts;
+}
+
+export async function readSessionArtifacts(repoRoot, sessionId) {
   const sessionRoot = resolveSessionRoot(repoRoot, sessionId);
   const artifacts = [];
+  let ratioLocked = false;
   let otherFiles = 0;
 
   async function walk(directory) {
@@ -210,7 +217,7 @@ export async function listSessionArtifacts(repoRoot, sessionId) {
       if (entry.name.startsWith('.')) continue;
       const absolute = path.join(directory, entry.name);
       const relativePath = path.relative(sessionRoot, absolute).split(path.sep).join('/');
-      const workflow = /^(idea2video|script2video|novel2video|experimental)(?:\/|$)/.test(relativePath);
+      const workflow = WORKFLOWS.has(relativePath.split('/', 1)[0]);
       if (entry.isDirectory()) {
         if (workflow || otherFiles < 400) await walk(absolute);
         continue;
@@ -225,6 +232,8 @@ export async function listSessionArtifacts(repoRoot, sessionId) {
             ? 'document'
             : null;
       if (!kind) continue;
+      // A render locks the format even when it falls outside the display limit.
+      if (workflow && kind !== 'document') ratioLocked = true;
       // Intermediate candidates must not crowd later scenes out of the storyboard.
       const libraryFile = workflow && (
         /^experimental\/(script\.(md|txt|json)|draft_script\.json|revision_notes\.md|story\.(md|txt)|final_video\.mp4|scene_\d+\/shots\/\d+\/preview\.png)$/.test(relativePath) ||
@@ -253,7 +262,8 @@ export async function listSessionArtifacts(repoRoot, sessionId) {
   }
 
   await walk(sessionRoot);
-  return artifacts.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  artifacts.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  return {artifacts, ratioLocked};
 }
 
 export function resolveArtifactPath(repoRoot, sessionId, relativePath) {
