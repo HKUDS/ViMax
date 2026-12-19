@@ -23,6 +23,7 @@ from pipelines.idea2video_pipeline import Idea2VideoPipeline
 from pipelines.script2video_pipeline import Script2VideoPipeline
 from tools.image_generator_nanobanana_yunwu_api import ImageGeneratorNanobananaYunwuAPI
 from tools.image_generator_nanobanana_google_api import ImageGeneratorNanobananaGoogleAPI
+from tools.pixeldojo import ImageGeneratorPixelDojo, VideoGeneratorPixelDojo
 from tools.image_generator_openrouter_api import ImageGeneratorOpenRouterAPI
 from tools.reranker_bge_silicon_api import RerankerBgeSiliconapi
 from tools.video_generator_openrouter_api import VideoGeneratorOpenRouterAPI
@@ -575,13 +576,17 @@ def _build_chat_model(workspace_root: str | Path = ".") -> Any:
     )
 
 
-def _build_image_generator() -> ImageGeneratorNanobananaYunwuAPI | ImageGeneratorOpenRouterAPI | ImageGeneratorNanobananaGoogleAPI:
+def _build_image_generator() -> ImageGeneratorPixelDojo | ImageGeneratorNanobananaYunwuAPI | ImageGeneratorOpenRouterAPI | ImageGeneratorNanobananaGoogleAPI:
     api_key = image_api_key()
     if not api_key:
         raise RuntimeError("VIMAX_IMAGE_API_KEY, VIMAX_LLM_API_KEY, or configs/agent.local.yaml image/llm api_key is required for image generation")
     model = image_model()
     base_url = image_base_url()
     provider = api_provider_from_base_url(base_url)
+    if provider == "pixeldojo":
+        if model != "p-image":
+            raise RuntimeError("Set the PixelDojo image model to p-image")
+        return ImageGeneratorPixelDojo(api_key=api_key)
     if provider == "google":
         return ImageGeneratorNanobananaGoogleAPI(api_key=api_key, model=model)
     if provider == "openrouter":
@@ -589,13 +594,17 @@ def _build_image_generator() -> ImageGeneratorNanobananaYunwuAPI | ImageGenerato
     return ImageGeneratorNanobananaYunwuAPI(api_key=api_key, model=model, base_url=base_url)
 
 
-def _build_video_generator() -> VideoGeneratorVeoYunwuAPI | VideoGeneratorOpenRouterAPI | VideoGeneratorOmniGoogleAPI | VideoGeneratorVeoGoogleAPI:
+def _build_video_generator() -> VideoGeneratorPixelDojo | VideoGeneratorVeoYunwuAPI | VideoGeneratorOpenRouterAPI | VideoGeneratorOmniGoogleAPI | VideoGeneratorVeoGoogleAPI:
     api_key = video_api_key()
     if not api_key:
         raise RuntimeError("VIMAX_VIDEO_API_KEY, VIMAX_LLM_API_KEY, or configs/agent.local.yaml video/llm api_key is required for video generation")
     model = video_model()
     base_url = video_base_url()
     provider = video_provider().strip().lower()
+    if provider == "pixeldojo":
+        if model != "p-video":
+            raise RuntimeError("Set the PixelDojo video model to p-video")
+        return VideoGeneratorPixelDojo(api_key=api_key)
     if provider == "google":
         if model.startswith("gemini-omni-"):
             return VideoGeneratorOmniGoogleAPI(api_key=api_key, model=model)
