@@ -27,7 +27,7 @@ async def _run(client, key, body, limit):
     token = str(uuid.uuid4())
     headers = {"Authorization": "Bearer " + key}
     job_id = None
-    deadline = time.monotonic() + 1800
+    deadline = time.monotonic() + (5520 if body["type"] == "video" else 1800)
     try:
         response = await client.post(
             _API + "/generations",
