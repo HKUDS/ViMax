@@ -458,6 +458,9 @@ class ViMaxAdapters:
         session_id = str(session.get("session_id") or "").strip()
         if not session_id:
             return False
+        # An incomplete script isn't ready for render, but still belongs to this project.
+        if (self.session_index.working_dir(session_id) / "idea2video" / "script.json").exists():
+            return False
         return not any(self.session_index.artifact_checklist(session_id).values())
 
     def _update_session_metadata(self, session_id: str, *, idea: str, user_requirement: str, style: str) -> None:
