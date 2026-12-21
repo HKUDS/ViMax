@@ -35,6 +35,16 @@ def _synchronized(method):
     return wrapper
 
 
+def _idea_scene_count(script_path: Path) -> int:
+    try:
+        if not script_path.is_file():
+            return 0
+        script = json.loads(script_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return 0
+    return len(script) if isinstance(script, list) else 0
+
+
 class SessionIndex:
     def __init__(self, workspace_root: str | Path) -> None:
         self.workspace_root = Path(workspace_root).resolve()
@@ -261,11 +271,19 @@ class SessionIndex:
     def artifact_checklist(self, session_id: str | None = None) -> dict[str, bool]:
         root = self.working_dir(session_id)
         idea_dir = root / "idea2video"
-        idea_scene_dirs = sorted(path for path in idea_dir.glob("scene_*") if path.is_dir()) if idea_dir.exists() else []
-        idea_scene_storyboards = [path / "storyboard.json" for path in idea_scene_dirs]
-        idea_scene_camera_trees = [path / "camera_tree.json" for path in idea_scene_dirs]
-        idea_scene_shot_desc_groups = [list((scene / "shots").glob("*/shot_description.json")) for scene in idea_scene_dirs]
-        idea_scene_selector_outputs = [output for scene in idea_scene_dirs for output in (scene / "shots").glob("*/*_selector_output.json")]
+        scene_count = _idea_scene_count(idea_dir / "script.json")
+        if scene_count:
+            # Planning can stop before creating a directory for every scripted scene.
+            idea_scene_dirs = []
+            for idx in range(scene_count):
+                scene = idea_dir / f"scene_{idx}"
+                idea_scene_dirs.append(scene)
+                if not scene.is_dir():
+                    break  # One missing directory makes all three scene checks incomplete.
+        else:
+            # Keep partial artifacts visible even without a usable script.
+            idea_scene_dirs = sorted(path for path in idea_dir.glob("scene_*") if path.is_dir())
+        has_scenes = bool(idea_scene_dirs)
 
         script_shots = root / "script2video" / "shots"
         script_shot_descs = list(script_shots.glob("*/shot_description.json")) if script_shots.exists() else []
@@ -278,13 +296,22 @@ class SessionIndex:
         novel_event_chars = list((novel_dir / "global_information" / "characters" / "event_level").glob("event_*_characters.json")) if novel_dir.exists() else []
         novel_level_chars = list((novel_dir / "global_information" / "characters" / "novel_level").glob("novel_characters_after_event_*.json")) if novel_dir.exists() else []
         return {
-            "idea2video/story.txt": (idea_dir / "story.txt").exists(),
-            "idea2video/characters.json": (idea_dir / "characters.json").exists(),
-            "idea2video/script.json": (idea_dir / "script.json").exists(),
-            "idea2video/scene_*/storyboard.json": bool(idea_scene_storyboards) and all(path.exists() for path in idea_scene_storyboards),
-            "idea2video/scene_*/camera_tree.json": bool(idea_scene_camera_trees) and all(path.exists() for path in idea_scene_camera_trees),
-            "idea2video/scene_*/shots/*/shot_description.json": bool(idea_scene_shot_desc_groups) and all(idea_scene_shot_desc_groups),
-            "idea2video/scene_*/shots/*/*_selector_output.json": bool(idea_scene_selector_outputs),
+            "idea2video/story.txt": (idea_dir / "story.txt").is_file(),
+            "idea2video/characters.json": (idea_dir / "characters.json").is_file(),
+            "idea2video/script.json": bool(scene_count),
+            "idea2video/scene_*/storyboard.json": has_scenes and all(
+                (scene / "storyboard.json").is_file() for scene in idea_scene_dirs
+            ),
+            "idea2video/scene_*/camera_tree.json": has_scenes and all(
+                (scene / "camera_tree.json").is_file() for scene in idea_scene_dirs
+            ),
+            "idea2video/scene_*/shots/*/shot_description.json": has_scenes and all(
+                any(path.is_file() for path in (scene / "shots").glob("*/shot_description.json"))
+                for scene in idea_scene_dirs
+            ),
+            "idea2video/scene_*/shots/*/*_selector_output.json": any(
+                path.is_file() for path in idea_dir.glob("scene_*/shots/*/*_selector_output.json")
+            ),
             "idea2video/final_video.mp4": (idea_dir / "final_video.mp4").exists(),
             "script2video/script.txt": (root / "script2video" / "script.txt").exists(),
             "script2video/characters.json": (root / "script2video" / "characters.json").exists(),

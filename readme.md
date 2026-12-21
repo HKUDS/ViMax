@@ -42,6 +42,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## News
 
+- **2026-12-21** **Idea2Video** now checks that every scene in the script has a storyboard, a camera plan, and shot descriptions before generating character portraits or rendering video. ([PR #107](https://github.com/HKUDS/ViMax/pull/107))
 - **2026-12-18** **ViMax 1.4.1** locks the project aspect ratio in **Code to Video** after the first image or clip is rendered. ([PR #104](https://github.com/HKUDS/ViMax/pull/104))
 - **2026-12-17** **ViMax 1.4.0** adds [**Code to Video**](web/README.md#code-to-video) to the Web UI. Pi can draft or revise a storyboard, then write code to render each shot locally and assemble the final cut. No video generation model is required.
 - **2026-12-16** Improved rendering reliability by preventing camera dependency deadlocks and validating cached camera trees when resuming projects. ([PR #100](https://github.com/HKUDS/ViMax/pull/100))

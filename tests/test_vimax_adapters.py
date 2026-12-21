@@ -293,6 +293,21 @@ class ViMaxAdapterTests(unittest.IsolatedAsyncioTestCase):
                 second = await adapter.vimax_narrative_planning({"idea": "ocean robot"})
             self.assertNotEqual(json.loads(first.content)["session_id"], json.loads(second.content)["session_id"])
 
+    async def test_new_idea_does_not_reuse_a_session_with_an_incomplete_script(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            index = SessionIndex(tmp)
+            session = index.create()
+            script = index.working_dir() / "idea2video" / "script.json"
+            script.write_text('["Unfinished",', encoding="utf-8")
+            adapter = ViMaxAdapters(Path(tmp), index)
+            with patch("agent_runtime.vimax_adapters._build_chat_model", return_value=object()), \
+                 patch("agent_runtime.vimax_adapters.Idea2VideoPipeline", FakeIdeaPipeline), \
+                 patch("agent_runtime.vimax_adapters.Script2VideoPipeline", FakeScriptPipeline):
+                result = await adapter.vimax_narrative_planning({"idea": "moon cat"})
+            self.assertTrue(result.ok)
+            self.assertNotEqual(result.metadata["session_id"], session["session_id"])
+            self.assertEqual(script.read_text(encoding="utf-8"), '["Unfinished",')
+
     async def test_new_idea_initializes_named_empty_active_session(self):
         with tempfile.TemporaryDirectory() as tmp:
             index = SessionIndex(tmp)
@@ -372,7 +387,7 @@ class ViMaxAdapterTests(unittest.IsolatedAsyncioTestCase):
             (root / "scene_0" / "shots" / "0").mkdir(parents=True, exist_ok=True)
             (root / "story.txt").write_text("story", encoding="utf-8")
             (root / "characters.json").write_text("[]", encoding="utf-8")
-            (root / "script.json").write_text("[]", encoding="utf-8")
+            (root / "script.json").write_text('["Scene one"]', encoding="utf-8")
             (root / "scene_0" / "storyboard.json").write_text("[]", encoding="utf-8")
             (root / "scene_0" / "camera_tree.json").write_text("[]", encoding="utf-8")
             (root / "scene_0" / "shots" / "0" / "shot_description.json").write_text("{}", encoding="utf-8")
@@ -392,7 +407,7 @@ class ViMaxAdapterTests(unittest.IsolatedAsyncioTestCase):
             (root / "scene_0" / "shots" / "0").mkdir(parents=True, exist_ok=True)
             (root / "story.txt").write_text("story", encoding="utf-8")
             (root / "characters.json").write_text("[]", encoding="utf-8")
-            (root / "script.json").write_text("[]", encoding="utf-8")
+            (root / "script.json").write_text('["Scene one"]', encoding="utf-8")
             (root / "scene_0" / "storyboard.json").write_text("[]", encoding="utf-8")
             (root / "scene_0" / "camera_tree.json").write_text("[]", encoding="utf-8")
             (root / "scene_0" / "shots" / "0" / "shot_description.json").write_text("{}", encoding="utf-8")
@@ -422,7 +437,7 @@ class ViMaxAdapterTests(unittest.IsolatedAsyncioTestCase):
             (root / "scene_0" / "shots" / "0").mkdir(parents=True, exist_ok=True)
             (root / "story.txt").write_text("story", encoding="utf-8")
             (root / "characters.json").write_text("[]", encoding="utf-8")
-            (root / "script.json").write_text("[]", encoding="utf-8")
+            (root / "script.json").write_text('["Scene one"]', encoding="utf-8")
             (root / "scene_0" / "storyboard.json").write_text("[]", encoding="utf-8")
             (root / "scene_0" / "camera_tree.json").write_text("[]", encoding="utf-8")
             (root / "scene_0" / "shots" / "0" / "shot_description.json").write_text("{}", encoding="utf-8")
@@ -449,7 +464,7 @@ class ViMaxAdapterTests(unittest.IsolatedAsyncioTestCase):
             (root / "scene_0" / "shots" / "0").mkdir(parents=True, exist_ok=True)
             (root / "story.txt").write_text("story", encoding="utf-8")
             (root / "characters.json").write_text("[]", encoding="utf-8")
-            (root / "script.json").write_text("[]", encoding="utf-8")
+            (root / "script.json").write_text('["Scene one"]', encoding="utf-8")
             (root / "scene_0" / "storyboard.json").write_text("[]", encoding="utf-8")
             (root / "scene_0" / "camera_tree.json").write_text("[]", encoding="utf-8")
             (root / "scene_0" / "shots" / "0" / "shot_description.json").write_text("{}", encoding="utf-8")
@@ -459,6 +474,56 @@ class ViMaxAdapterTests(unittest.IsolatedAsyncioTestCase):
                 result = await adapter.vimax_render_video({})
             self.assertTrue(result.ok)
             self.assertNotIn("NOISE_FROM_RENDER_PIPELINE", stdout.getvalue())
+
+    async def test_idea_render_requires_every_scripted_scene(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            index = SessionIndex(tmp)
+            record = index.create(idea="A cat jumps and lands")
+            root = Path(tmp) / record["working_dir"] / "idea2video"
+            (root / "story.txt").write_text("A cat jumps and lands", encoding="utf-8")
+            (root / "characters.json").write_text("[]", encoding="utf-8")
+            (root / "script.json").write_text('["Jump", "Land"]', encoding="utf-8")
+            for scene in ("scene_0", "scene_2"):
+                pipeline = FakeScriptPipeline(None, None, None, root / scene)
+                await pipeline.plan_text_artifacts(scene, "", "")
+
+            adapter = ViMaxAdapters(Path(tmp), index)
+            with patch("agent_runtime.vimax_adapters._build_chat_model") as chat, \
+                 patch("agent_runtime.vimax_adapters._build_image_generator"), \
+                 patch("agent_runtime.vimax_adapters._build_video_generator"), \
+                 patch("agent_runtime.vimax_adapters.Idea2VideoPipeline", NoisyRenderIdeaPipeline):
+                result = await adapter.vimax_render_video({})
+                self.assertFalse(result.ok)
+                self.assertEqual(result.metadata["error_type"], "dependency_missing")
+                self.assertIn("idea mode: idea2video/scene_*/storyboard.json", result.metadata["missing"])
+                chat.assert_not_called()
+
+                (root / "scene_2").rename(root / "scene_1")
+                for name in ("storyboard.json", "camera_tree.json", "shots/0/shot_description.json"):
+                    with self.subTest(incomplete=name):
+                        artifact = root / "scene_1" / name
+                        original = artifact.read_bytes()
+                        artifact.unlink()
+                        artifact.mkdir()
+                        result = await adapter.vimax_render_video({})
+                        self.assertFalse(result.ok)
+                        self.assertEqual(result.metadata["error_type"], "dependency_missing")
+                        chat.assert_not_called()
+                        artifact.rmdir()
+                        artifact.write_bytes(original)
+
+                for invalid in ('["Jump",', '[]', '{}'):
+                    with self.subTest(script=invalid):
+                        (root / "script.json").write_text(invalid, encoding="utf-8")
+                        result = await adapter.vimax_render_video({})
+                        self.assertFalse(result.ok)
+                        self.assertIn("idea mode: idea2video/script.json", result.metadata["missing"])
+                        chat.assert_not_called()
+
+                (root / "script.json").write_text('["Jump", "Land"]', encoding="utf-8")
+                (root / "scene_2").mkdir()  # A leftover scene outside the script must not block rendering.
+                result = await adapter.vimax_render_video({})
+                self.assertTrue(result.ok)
 
     async def test_render_dependency_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
