@@ -11,9 +11,11 @@ dependencies = [
     "chardet>=5.2.0",
     "faiss-cpu>=1.12.0",
     "google-genai>=1.47.0",
-    "langchain>=0.3.26,<1",
+    "langchain>=0.3.30,<1",
     "langchain-community>=0.3.27,<0.4",
     "langchain-openai>=0.3.27,<0.4",
+    # Earlier LangSmith releases pull in unpatched orjson (CVE-2026-120506).
+    "langsmith>=0.16.11,<1",
     "imageio-ffmpeg>=0.6.0",
     "openai>=1.95.0,<2",
     "opencv-python",
