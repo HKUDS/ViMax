@@ -43,6 +43,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## 动态
 
+- **2026-12-22** **Script2Video** 优先生成其他机位依赖的关键帧。（[PR #108](https://github.com/HKUDS/ViMax/pull/108)）
 - **2026-12-21** **Idea2Video** 现在会逐场核对剧本，确认每个场景都有分镜、机位规划和镜头描述后，才开始生成角色图和渲染视频。（[PR #107](https://github.com/HKUDS/ViMax/pull/107)）
 - **2026-12-18** **ViMax 1.4.1** 在 **Code to Video** 生成首张图片或首段视频后锁定项目画幅，避免后续镜头混用横屏和竖屏。（[PR #104](https://github.com/HKUDS/ViMax/pull/104)）
 - **2026-12-17** **ViMax 1.4.0** 在 Web UI 中新增 [**Code to Video**](web/README.md#code-to-video) 模式。Pi 可以自行设计分镜，也可以修改已有分镜，再编写代码在本地逐镜渲染并合成影片，无需调用视频生成模型。
