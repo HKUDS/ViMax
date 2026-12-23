@@ -113,6 +113,12 @@ class AgentLoop:
             if getattr(self.llm, "model", None) == "minimax/minimax-m4" and assistant.raw_message.get("reasoning_details"):
                 # OpenRouter continuation metadata belongs only in the in-flight tool exchange.
                 replay["reasoning_details"] = assistant.raw_message["reasoning_details"]
+            elif (
+                getattr(self.llm, "model", None) == "MiniMax-M4"
+                and (getattr(self.llm, "base_url", "") or "").rstrip("/") == "https://api.minimax.io/v1"
+                and assistant.raw_message.get("reasoning_content")
+            ):
+                replay["reasoning_content"] = assistant.raw_message["reasoning_content"]
             runtime_messages.append(replay)
             round_results: list[ToolResult] = []
             round_model_content: list[dict[str, Any]] = []
