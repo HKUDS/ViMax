@@ -12,6 +12,7 @@ import {
   appRoot,
   artifactContentType,
   deleteSession,
+  isEditableShotPath,
   readSessionArtifacts,
   nextGenerating,
   readSessionHistory,
@@ -123,8 +124,9 @@ const server = createServer(async (request, response) => {
       }
       const body = JSON.parse((await readBinaryBody(request, 512_000)).toString('utf8'));
       const {sessionId, shot, action} = body;
-      if (typeof shot !== 'string' || !/^(script2video|idea2video\/scene_\d+|novel2video\/videos\/event_\d+\/scene_\d+)\/shots\/\d+$/.test(shot) ||
-          !['edit', 'image', 'video'].includes(action)) return sendJson(response, 400, {error: 'Invalid shot action.'});
+      if (!isEditableShotPath(shot) || !['edit', 'image', 'video'].includes(action)) {
+        return sendJson(response, 400, {error: 'Invalid shot action.'});
+      }
       const state = await readSessionState(repoRoot);
       if (!state.sessions.some(s => s.sessionId === sessionId)) return sendJson(response, 404, {error: 'Project not found.'});
       if (pending || opening || savingConfig || shotAction) return sendJson(response, 409, {error: 'Wait for the current operation to finish.'});

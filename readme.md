@@ -42,6 +42,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## News
 
+- **2026-12-23** **Web UI**: Edit and regenerate shots even in projects with over 400 files. ([PR #101](https://github.com/HKUDS/ViMax/pull/101))
 - **2026-12-22** **Script2Video** now prioritizes keyframes that other cameras depend on. ([PR #108](https://github.com/HKUDS/ViMax/pull/108))
 - **2026-12-21** **Idea2Video** now checks that every scene in the script has a storyboard, a camera plan, and shot descriptions before generating character portraits or rendering video. ([PR #107](https://github.com/HKUDS/ViMax/pull/107))
 - **2026-12-18** **ViMax 1.4.1** locks the project aspect ratio in **Code to Video** after the first image or clip is rendered. ([PR #104](https://github.com/HKUDS/ViMax/pull/104))

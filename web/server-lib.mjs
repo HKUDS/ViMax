@@ -195,6 +195,11 @@ function displayUserInput(value) {
     .trim();
 }
 
+export function isEditableShotPath(shot) {
+  return typeof shot === 'string' &&
+    /^(script2video|idea2video\/scene_\d+|novel2video\/videos\/event_\d+\/scene_\d+)\/shots\/\d+$/.test(shot);
+}
+
 export async function listSessionArtifacts(repoRoot, sessionId) {
   return (await readSessionArtifacts(repoRoot, sessionId)).artifacts;
 }
@@ -234,11 +239,12 @@ export async function readSessionArtifacts(repoRoot, sessionId) {
       if (!kind) continue;
       // A render locks the format even when it falls outside the display limit.
       if (workflow && kind !== 'document') ratioLocked = true;
-      // Intermediate candidates must not crowd later scenes out of the storyboard.
+      // Keep previews and the descriptions needed to edit or regenerate their shots together.
       const libraryFile = workflow && (
         /^experimental\/(script\.(md|txt|json)|draft_script\.json|revision_notes\.md|story\.(md|txt)|final_video\.mp4|scene_\d+\/shots\/\d+\/preview\.png)$/.test(relativePath) ||
         /^(idea2video\/(story\.txt|script\.json)|script2video\/script\.txt|novel2video\/(novel\/novel(?:_compressed)?\.txt|events\/event_\d+\.json|scenes\/event_\d+\/scene_\d+\.json))$/.test(relativePath) ||
         /^(storyboard|camera_tree|characters|novel_characters_after_event_\d+|(?:first|last)_frame_selector_output)\.json$/.test(entry.name)
+        || (entry.name === 'shot_description.json' && isEditableShotPath(path.posix.dirname(relativePath)))
         || (kind === 'image' && relativePath.includes('/character_portraits/'))
         || (kind !== 'document' && /\/shots\/\d+\/(first_frame|video)\.[^.]+$/i.test(relativePath))
       );

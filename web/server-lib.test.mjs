@@ -145,14 +145,19 @@ describe('web bridge state', () => {
     expect(() => resolveArtifactPath(root, 'session-1', '../../secrets')).toThrow(/escapes/);
   });
 
-  it('keeps all storyboard previews when other artifacts exceed the listing limit', async () => {
+  it('keeps storyboard previews and editable shot descriptions beyond the listing limit', async () => {
     const root = await fixture();
     const dir = path.join(root, '.working_dir', 'session-1');
     const scratch = path.join(dir, 'candidates');
     await mkdir(scratch);
     await Promise.all(Array.from({length: 402}, (_, i) => writeFile(path.join(scratch, i + '.png'), 'x')));
+    const shots = ['script2video/shots/0', 'idea2video/scene_2/shots/0', 'novel2video/videos/event_1/scene_3/shots/12'];
+    const scratchShot = 'idea2video/scene_2/drafts/shots/0';
+    for (const shot of [...shots, scratchShot]) {
+      await mkdir(path.join(dir, shot), {recursive: true});
+      await writeFile(path.join(dir, shot, 'shot_description.json'), '{"visual_desc":"Ocean"}');
+    }
     const scene = path.join(dir, 'idea2video', 'scene_2');
-    await mkdir(path.join(scene, 'shots', '0'), {recursive: true});
     await writeFile(path.join(scene, 'storyboard.json'), '[]');
     await writeFile(path.join(scene, 'shots', '0', 'first_frame.png'), 'x');
     const artifacts = await listSessionArtifacts(root, 'session-1');
@@ -160,6 +165,8 @@ describe('web bridge state', () => {
     expect(artifacts.map(a => a.path)).toEqual(expect.arrayContaining([
       'idea2video/scene_2/storyboard.json', 'idea2video/scene_2/shots/0/first_frame.png',
     ]));
+    const descriptions = artifacts.filter(a => a.name === 'shot_description.json');
+    expect(descriptions.map(a => a.path).sort()).toEqual(shots.map(shot => shot + '/shot_description.json').sort());
   });
 
   it('stores uploads inside the session without overwriting matching names', async () => {
