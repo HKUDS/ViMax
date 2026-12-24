@@ -1,6 +1,6 @@
 {
   "renderedMedia": {
-    "workflows": ["idea2video", "script2video", "novel2video", "experimental"],
+    "workflows": ["idea2video", "script2video", "novel2video", "experimental", "adaptive"],
     "image": [".png", ".jpg", ".jpeg", ".webp", ".gif"],
     "video": [".mp4", ".webm", ".mov"]
   },
@@ -13,6 +13,7 @@
   "image": {
     "openrouter.ai/openai/gpt-image-2": "six",
     "openrouter.ai/google/gemini-nano-banana-3": "nanoBanana3",
+    "openrouter.ai/bytedance-seed/seedream-5-5": "seedance",
     "generativelanguage.googleapis.com/gemini-2.5-flash-image": "six",
     "yunwu.ai/gemini-2.5-flash-image": "six",
     "generativelanguage.googleapis.com/gemini-3.1-flash-lite-image": "six",

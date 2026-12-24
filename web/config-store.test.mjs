@@ -26,6 +26,18 @@ async function fixture() {
 }
 
 describe('agent config store', () => {
+  it('can select Seedream on the first save in an empty workspace', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'vimax-empty-'));
+    roots.push(root);
+    const model = 'bytedance-seed/seedream-5-5';
+    const initial = await readAgentConfig(root);
+    expect(initial.models.image.choices).toContain(model);
+    await saveAgentConfig(root, {sections: {image: {model}, video: {model: 'alibaba/happywan'}}});
+    const current = await readAgentConfig(root);
+    expect(current.sections.image).toMatchObject({model, has_api_key: false});
+    expect(current.aspectRatios).toEqual(['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']);
+  });
+
   it('initializes all five services on OpenRouter without copying keys', async () => {
     const root = await fixture();
     await rm(path.join(root, 'configs/agent.local.yaml'));

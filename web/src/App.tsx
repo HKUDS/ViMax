@@ -31,6 +31,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {deleteSession, getAgentConfig, getArtifacts, getSessions, saveAgentConfig, sendMessage, startAgent, stopAgent, subscribeToEvents, uploadWorkspaceFile} from './api';
 import {ProjectArtifactsPanel} from './ArtifactViews';
+import {AdaptiveEditor, MediaBudget, useAdaptive, usePicker} from './Adaptive';
 import {ShotActions} from './ShotControls';
 import {runShotAction, type CreationMode} from './api';
 import {ComposerModels} from './ComposerModels';
@@ -53,7 +54,10 @@ export default function App() {
   const [{artifacts, ratioLocked}, setArtifacts] = useState(EMPTY_ARTIFACTS);
   const [shotAction, setShotAction] = useState<{shot: string; action: string} | null>(null);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('workspace');
-  const [mode, setMode] = useState<CreationMode>('chat');
+  const [mode, setMode] = useState<CreationMode>('adaptive');
+  const adaptive = mode === 'adaptive';
+  const nextMode = useRef<CreationMode>('adaptive');
+  const projectModes = useRef(new Map<string, CreationMode>());
   const experimental = mode === 'experimental';
   const [connecting, setConnecting] = useState(false);
   const selectedRef = useRef('');
@@ -101,6 +105,7 @@ export default function App() {
 
   const refreshSessions = useCallback(async () => {
     const state = await getSessions();
+    for (const s of state.sessions) if (s.creationMode) projectModes.current.set(s.sessionId, s.creationMode);
     setSessions(state.sessions);
     return state;
   }, []);
@@ -116,14 +121,25 @@ export default function App() {
     }
   }, []);
 
+  const editor = useAdaptive(selectedSessionId, adaptive, artifacts, chat.busy, refreshArtifacts, setLoadError, text => {
+    setDraft(text);
+    setPanelPreference(window.matchMedia('(min-width: 1041px)').matches);
+    textareaRef.current?.focus();
+  });
+  const picker = usePicker(editor, adaptive && !chat.busy && !showSlashCommands, draft, setDraft, textareaRef);
+
   const selectProject = useCallback((id: string) => {
     if (selectedRef.current === id) return;
     selectedRef.current = id;
     ++artifactRequest.current;
     try { window.sessionStorage.setItem('vimax.project', id); } catch { /* storage unavailable */ }
     setSelectedSessionId(id);
-    try { setMode(window.localStorage.getItem('vimax.mode.' + id) === 'experimental' ? 'experimental' : 'chat'); }
-    catch { setMode('chat'); }
+    let saved = '';
+    try { saved = window.localStorage.getItem('vimax.mode.' + id) || ''; } catch { /* private browsing */ }
+    setMode(!id ? 'adaptive' : saved === 'experimental' || saved === 'adaptive' || saved === 'chat'
+      ? saved : projectModes.current.get(id) ?? 'chat');
+    nextMode.current = 'adaptive';
+    setDraft('');
     setDraftRatio(undefined);
     setArtifacts(EMPTY_ARTIFACTS);
     setShotAction(null);
@@ -140,13 +156,13 @@ export default function App() {
 
   useEffect(() => {
     // On a new browser, reopen a code-only project in the viewer that produced it.
-    if (!selectedSessionId || chat.busy || connecting || experimental ||
+    if (!selectedSessionId || chat.busy || connecting || mode !== 'chat' || projectModes.current.has(selectedSessionId) ||
         !artifacts.some(f => f.path.startsWith('experimental/')) ||
         artifacts.some(f => /^(idea2video|script2video|novel2video)\//.test(f.path))) return;
     try {
       if (!window.localStorage.getItem('vimax.mode.' + selectedSessionId)) setMode('experimental');
     } catch { /* Respect the current mode when storage is unavailable. */ }
-  }, [artifacts, selectedSessionId, chat.busy, connecting, experimental]);
+  }, [artifacts, selectedSessionId, chat.busy, connecting, mode]);
 
   useEffect(() => {
     let cancelled = false;
@@ -228,9 +244,10 @@ export default function App() {
     setLoadError('');
     setMobileSidebarOpen(false);
     try {
-      const {sessionId} = await startAgent({newSession: true, projectName, mode});
+      const creation = nextMode.current;
+      const {sessionId} = await startAgent({newSession: true, projectName, mode: creation});
       selectProject(sessionId);
-      chooseMode(mode, sessionId);
+      chooseMode(creation, sessionId);
       await refreshSessions();
       setWorkspaceView('workspace');
       setNewProjectOpen(false);
@@ -248,7 +265,8 @@ export default function App() {
 
   async function submit() {
     const text = draft.trim();
-    if (!text || (chat.busy && !chat.turnId) || uploadingFiles || submitting.current) return;
+    if (!text || (chat.busy && !chat.turnId) || uploadingFiles || submitting.current || editor.saving) return;
+    if (adaptive && editor.missing) return;
     submitting.current = true;
     setConnecting(true);
     const before = selectedRef.current;
@@ -264,10 +282,12 @@ export default function App() {
         await refreshSessions();
       }
       const outbound = composeAgentPrompt(text, workspaceUploads.map((file) => file.path));
-      await sendMessage(sessionId, outbound, text, chat.busy ? chat.turnId : undefined, chat.busy || ratioLocked ? undefined : draftRatio, mode);
+      await sendMessage(sessionId, outbound, text, chat.busy ? chat.turnId : undefined, chat.busy || ratioLocked ? undefined : draftRatio,
+        mode, adaptive && !chat.busy ? editor.policy : undefined);
       if (!before && selectedRef.current === target) setDraftRatio(draftRatio);
       if (selectedRef.current === target) {
         setDraft((current) => current.trim() === text ? '' : current);
+        editor.reset();
         setWorkspaceUploads([]);
       }
     } catch (error) {
@@ -372,20 +392,12 @@ export default function App() {
               </button>
             )}
             <div className="creation-mode" role="radiogroup" aria-label="Creation mode">
-              <label>
-                <input type="radio" name="creation-mode" value="chat" checked={!experimental}
-                  disabled={chat.busy || connecting || !!shotAction} onChange={() => chooseMode('chat')}/>
-                Chat to Video
-              </label>
-              <label>
-                <input type="radio" name="creation-mode" value="experimental" checked={experimental}
-                  disabled={chat.busy || connecting || !!shotAction} onChange={() => chooseMode('experimental')}/>
-                Code to Video
-              </label>
-              <label className="mode-preview">
-                <input type="radio" name="creation-mode" value="reserved" disabled/>
-                Experimental
-              </label>
+              {(['adaptive', 'chat', 'experimental'] as const).map((value, i) => <label key={value}>
+                <input type="radio" name="creation-mode" value={value} checked={mode === value}
+                  disabled={chat.busy || connecting || !!shotAction || editor.saving}
+                  onChange={() => { nextMode.current = value; chooseMode(value); }}/>
+                {['Adaptive Mode', 'Chat to Video', 'Code to Video'][i]}
+              </label>)}
             </div>
             <div className="workspace-utility-actions">
               <ThemeToggle theme={theme} onToggle={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')} />
@@ -440,13 +452,19 @@ export default function App() {
             setDraft(command);
             textareaRef.current?.focus();
           }} />}
+          {picker.menu}
           <div className={`composer ${chat.busy ? 'is-busy' : ''}`}>
             <textarea
               ref={textareaRef}
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => { setDraft(event.target.value); picker.caret(event.target.selectionStart); }}
+              onClick={event => picker.caret(event.currentTarget.selectionStart)}
+              onCompositionStart={() => picker.compose(true)}
+              onCompositionEnd={() => picker.compose(false)}
+              onBlur={() => picker.caret(-1)}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                if (picker.key(event)) return;
                 if (showSlashCommands && event.key === 'Tab' && slashMatches[0]) {
                   event.preventDefault();
                   setDraft(slashMatches[0].name);
@@ -457,13 +475,14 @@ export default function App() {
                   void submit();
                 }
               }}
-              placeholder={chat.busy ? 'Guide this turn…' : experimental ? 'Describe a scene to animate…' : 'Turn an idea, script, or novel into a video…'}
+              placeholder={chat.busy ? 'Guide this turn…' : adaptive ? 'Describe your video or @ a reference…' : experimental ? 'Describe a scene to animate…' : 'Turn an idea, script, or novel into a video…'}
               aria-label="Message ViMax"
               rows={1}
             />
-            {(workspaceUploads.length > 0 || uploadingFiles) && (
+            {adaptive && picker.tags}
+            {(workspaceUploads.some(file => !adaptive || !editor.policy.mentions.some(a => a.path === file.path)) || uploadingFiles) && (
               <div className="composer-attachments" aria-live="polite">
-                {workspaceUploads.map((file) => (
+                {workspaceUploads.filter(file => !adaptive || !editor.policy.mentions.some(a => a.path === file.path)).map((file) => (
                   <span className="composer-attachment" key={file.path} title={file.path}>
                     <FileText size={13} />
                     <span>{file.name}</span>
@@ -504,8 +523,10 @@ export default function App() {
                 <Plus size={20} />
               </button>
               <ComposerModels experimental={experimental} key={mode} busy={chat.busy} ratio={draftRatio ?? storedRatio} ratioLocked={ratioLocked}
+                onModelsChanged={() => { if (adaptive) void refreshArtifacts(selectedSessionId); }}
                 onRatio={setDraftRatio} onNewProject={openNewProjectDialog} />
-              {!experimental && <ComposerSkills busy={chat.busy}/>}
+              {mode === 'chat' && <ComposerSkills busy={chat.busy}/>}
+              {adaptive && !chat.busy && <MediaBudget editor={editor} key={selectedSessionId}/>}
               <div className="composer-spacer" />
               {chat.busy && (
                 <button className="send-button stop" onClick={() => void stop()} aria-label="Stop generation" title="Stop generation"><Pause size={17} /></button>
@@ -518,17 +539,20 @@ export default function App() {
         </div>}
       </main>
 
-      <ShotActions.Provider value={{experimental, busy: chat.busy || !!shotAction, run: async (shot, action, details) => {
+      <AdaptiveEditor.Provider value={adaptive ? editor : undefined}>
+      <ShotActions.Provider value={{experimental: mode !== 'chat', busy: chat.busy || !!shotAction, run: async (shot, action, details) => {
         await runShotAction(selectedSessionId, shot, action, details);
         await refreshArtifacts(selectedSessionId);
       }}}><ProjectArtifactsPanel
         key={selectedSessionId + ':' + mode}
-        experimental={experimental}
+        experimental={mode !== 'chat'}
+        adaptive={adaptive}
         open={panelOpen && workspaceView === 'workspace'}
         artifacts={artifacts}
         generating={shotAction && shotAction.action !== 'edit' ? [...chat.generating, shotAction.shot + (shotAction.action === 'image' ? '/first_frame.png' : '/video.mp4')] : chat.generating}
         onClose={() => setPanelPreference(false)}
       /></ShotActions.Provider>
+      </AdaptiveEditor.Provider>
       <DeleteProjectDialog
         session={pendingDelete}
         deleting={deleting}

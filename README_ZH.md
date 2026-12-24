@@ -18,7 +18,7 @@
     <img src="https://img.shields.io/badge/Python-3.12-00d9ff?style=flat-square&logo=python&logoColor=white&labelColor=1a1a2e">
 	<a href="https://github.com/astral-sh/uv"><img src="https://img.shields.io/badge/uv-Ready-ff6b6b?style=flat-square&logo=uv&logoColor=white&labelColor=1a1a2e"></a>
 	<img src="https://img.shields.io/badge/License-MIT-4ecdc4?style=flat-square&logo=opensourceinitiative&logoColor=white" alt="MIT License">
-    <a href="https://github.com/HKUDS/ViMax/releases/tag/v1.4.1"><img src="https://img.shields.io/badge/Version-v1.4.1-2563eb?style=flat-square&labelColor=1a1a2e" alt="ViMax v1.4.1"></a>
+    <a href="https://github.com/HKUDS/ViMax/releases/tag/v1.5.0"><img src="https://img.shields.io/badge/Version-v1.5.0-2563eb?style=flat-square&labelColor=1a1a2e" alt="ViMax v1.5.0"></a>
     <a href='https://www.youtube.com/@AI-Creator-is-here'><img src='https://img.shields.io/badge/YouTube-ff0000?style=flat-square&logo=youtube&logoColor=white&labelColor=1a1a2e' /></a>
     <a href='https://arxiv.org/abs/2606.07649'><img src='https://img.shields.io/badge/arXiv-2606.07649-b31b1b?style=flat-square&logo=arxiv&logoColor=white&labelColor=1a1a2e' /></a>
   </p>
@@ -43,6 +43,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## 动态
 
+- **2026-12-24** **ViMax 1.5.0** 推出 [**Adaptive Mode**](web/README.md#adaptive-mode)，成为 Web UI 新项目的默认创作模式。通用 Coding Agent 根据创作意图、视觉质量与预算，自主组合代码渲染、图像生成和视频扩散。支持 `@` 素材引用、多镜头联合生成，以及逐镜锁定与局部修改。
 - **2026-12-23** **Web UI** 在项目文件超过 400 个时仍可编辑和重新生成分镜。（[PR #101](https://github.com/HKUDS/ViMax/pull/101)）
 - **2026-12-22** **Script2Video** 优先生成其他机位依赖的关键帧。（[PR #108](https://github.com/HKUDS/ViMax/pull/108)）
 - **2026-12-21** **Idea2Video** 现在会逐场核对剧本，确认每个场景都有分镜、机位规划和镜头描述后，才开始生成角色图和渲染视频。（[PR #107](https://github.com/HKUDS/ViMax/pull/107)）
@@ -97,7 +98,9 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 在浏览器中与 ViMax 对话，查看项目产物、逐镜预览分镜并跟踪渲染进度。
 
-切换到 [Code to Video 模式](web/README.md#code-to-video)，Pi 可以修改剧本、生成或编辑参考图，并编写代码在本地渲染成片，无需调用视频生成模型。
+新项目默认使用 [Adaptive Mode](web/README.md#adaptive-mode)。用 `@` 指定参考素材，设置本轮生图和视频调用上限，Pi 可以自主选择代码渲染、复用素材或调用生成模型。在 Storyboard 中可以预览不同版本，锁定满意的镜头。
+
+选择 **Chat to Video** 使用原有 ViMax 流程，或切换到 [Code to Video](web/README.md#code-to-video)，不调用视频生成模型，在本地编写代码渲染成片。
 
 <a name="quick-start"></a>
 
@@ -133,7 +136,7 @@ image_selection:
 <details>
 <summary>使用终端或浏览器界面</summary>
 
-两种界面共用项目配置和会话。安装 Node.js 18 或更高版本后，选择需要的界面即可；每个工作区、每个 ViMax 版本只需安装一次界面依赖。
+两种界面共用项目配置和会话。Adaptive 和 Code to Video 需要 Node.js 22.19 或更高版本，Chat to Video 需要 Node.js 18 或更高版本。每个工作区、每个 ViMax 版本只需安装一次界面依赖。
 
 **终端**
 

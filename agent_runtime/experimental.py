@@ -1,4 +1,4 @@
-"""Project-scoped tools for the Pi worker. No video provider or general shell."""
+"""Project-scoped Pi tools. Only Adaptive may dispatch to a video provider."""
 
 import asyncio
 import base64
@@ -18,12 +18,12 @@ TEXT = {".txt", ".md", ".json", ".py", ".cpp", ".h", ".sh", ".glsl", ".svg"}
 IMAGES = {".png", ".jpg", ".jpeg", ".webp"}
 
 
-def project_file(root, name, suffixes, *, write=False):
+def project_file(root, name, suffixes, *, write=False, scope="experimental"):
     rel = Path(name)
     if (rel.is_absolute() or rel.suffix.lower() not in suffixes or len(rel.parts) > 12
             or any(p.startswith(".") for p in rel.parts)
-            or (write and rel.parts[0] != "experimental")):
-        raise ValueError("Use a project-relative filename. Save only under experimental/.")
+            or (write and rel.parts[0] != scope)):
+        raise ValueError(f"Use a project-relative filename. Save only under {scope}/.")
     path = root / rel
     if path.resolve() != path or path.is_symlink():
         raise ValueError("Links are not project files.")
@@ -40,8 +40,8 @@ def _has_text(value):
 
 def _validate_document(path, data):
     if path.name == "storyboard.json":
-        if not re.fullmatch(r"scene_(0|[1-9]\d*)", path.parent.name) or path.parent.parent.name != "experimental":
-            raise ValueError("Save a storyboard at experimental/scene_0/storyboard.json, then scene_1, etc.")
+        if not re.fullmatch(r"scene_(0|[1-9]\d*)", path.parent.name) or path.parent.parent.name not in {"experimental", "adaptive"}:
+            raise ValueError("Save a storyboard under the mode directory at scene_0/storyboard.json, then scene_1, etc.")
         if not isinstance(data, list):
             raise ValueError('Use an array of shots, e.g. [{"idx":0,"visual_desc":"Wide shot of the harbor"}].')
         seen = set()
@@ -67,9 +67,9 @@ def _validate_document(path, data):
         raise ValueError("Save the screenplay as an array of nonempty scene strings.")
 
 
-def _check_cut(root, target):
+def _check_cut(root, target, scope="experimental"):
     """Enforce the viewer's artifact contract, independently of how the agent made each asset."""
-    folder = root / "experimental"
+    folder = root / scope
     clips = []
     for board in sorted(folder.glob("scene_*/storyboard.json")):
         path = project_file(root, board.relative_to(root), {".json"})
@@ -77,19 +77,19 @@ def _check_cut(root, target):
         _validate_document(path, shots)
         clips.extend(board.parent / "shots" / str(shot["idx"]) / "video.mp4" for shot in shots)
     if not clips:
-        raise ValueError("Write the shots in experimental/scene_0/storyboard.json before rendering.")
+        raise ValueError(f"Write the shots in {scope}/scene_0/storyboard.json before rendering.")
     final = target == folder / "final_video.mp4"
     if not final and target not in clips:
-        raise ValueError("Render a listed shot to experimental/scene_N/shots/I/video.mp4 or assemble experimental/final_video.mp4.")
+        raise ValueError(f"Render a listed shot to {scope}/scene_N/shots/I/video.mp4 or assemble {scope}/final_video.mp4.")
     script = next((folder / f"script.{ext}" for ext in ("json", "md", "txt") if (folder / f"script.{ext}").is_file()), None)
     if not script:
-        raise ValueError("Save the current screenplay to experimental/script.json or script.md.")
+        raise ValueError(f"Save the current screenplay to {scope}/script.json or script.md.")
     text = project_file(root, script.relative_to(root), TEXT).read_text(encoding="utf-8")
     if script.suffix == ".json":
         _validate_document(script, json.loads(text))
     elif not text.strip():
         raise ValueError("The screenplay is empty.")
-    cast = project_file(root, "experimental/characters.json", {".json"})
+    cast = project_file(root, f"{scope}/characters.json", {".json"})
     members = json.loads(cast.read_text(encoding="utf-8"))
     _validate_document(cast, members)
     for i, member in enumerate(members):
@@ -143,12 +143,12 @@ def cache_thumbnail(path, frames=None):
         pass  # A cache failure must not invalidate a successful render.
 
 
-async def plan(name, args, root):
+async def plan(name, args, root, scope="experimental", before_save=None):
     from agents import CharacterExtractor, Screenwriter, StoryboardArtist
     from interfaces import CharacterInScene
     from .vimax_adapters import _build_chat_model
 
-    target = project_file(root, args["path"], {".json"}, write=True)
+    target = project_file(root, args["path"], {".json"}, write=True, scope=scope)
     model = _build_chat_model()
     instructions = args.get("requirements", "")
     if name == "generate_script":
@@ -161,18 +161,26 @@ async def plan(name, args, root):
             src = project_file(root, args["characters"], {".json"})
             cast = [CharacterInScene.model_validate(c) for c in json.loads(src.read_text())]
         data = await StoryboardArtist(model).design_storyboard(args["script"], cast, instructions)
-    return save_text(target, json.dumps(data, default=lambda item: item.model_dump(), ensure_ascii=False, indent=2))
+    text = json.dumps(data, default=lambda item: item.model_dump(), ensure_ascii=False, indent=2)
+    if before_save:
+        before_save(target, text)
+    return save_text(target, text)
 
 
-async def generate_image(root, args, ratio):
+async def generate_image(root, args, ratio, scope="experimental", before_submit=None):
     from .vimax_adapters import _build_image_generator
 
-    target = project_file(root, args["path"], {".png"}, write=True)
+    target = project_file(root, args["path"], {".png"}, write=True, scope=scope)
     references = [project_file(root, name, IMAGES) for name in args.get("references", [])]
     if len(references) > 8 or sum(p.stat().st_size for p in references) > 32 << 20:
         raise ValueError("Use up to eight reference images totaling at most 32 MB.")
     generator = _build_image_generator()
-    result = await generator.generate_single_image(prompt=args["prompt"],
+    generate = generator.generate_single_image
+    if before_submit:
+        before_submit()
+        if hasattr(generate, "__wrapped__"):
+            generate = generate.__wrapped__.__get__(generator)
+    result = await generate(prompt=args["prompt"],
         reference_image_paths=[str(p) for p in references], aspect_ratio=ratio,
         enforce_landscape=ratio == "16:9", allow_portrait=ratio != "16:9")
     with TemporaryDirectory(dir=target.parent, prefix=".image-") as temp:
@@ -188,7 +196,8 @@ async def dispatch(index, request):
     name, args = request["name"], request.get("args", {})
     sid = request.get("sessionId")
     if name == "open":
-        record = index.set_active(sid) if sid else index.create(project_name=args.get("projectName", ""))
+        record = index.set_active(sid) if sid else index.create(project_name=args.get("projectName", ""),
+                                                                creation_mode=request.get("mode", "experimental"))
         return {"sessionId": record["session_id"]}
     record = index.get(sid)
     if not record:
@@ -201,11 +210,21 @@ async def dispatch(index, request):
 
         if args.get("aspectRatio"):
             index.set_aspect_ratio(sid, args["aspectRatio"])
-        return {"model": config.llm_model(), "baseUrl": config.llm_base_url(), "renderer": renderer_info(),
+        extra = {}
+        if request.get("mode") == "adaptive":
+            from .adaptive import begin
+            extra["adaptive"] = begin(root, request)
+        return {**extra, "model": config.llm_model(), "baseUrl": config.llm_base_url(), "renderer": renderer_info(),
                 "apiKey": config.llm_api_key(), "ratio": index.get(sid).get("aspect_ratio", "16:9")}
     if name == "finish":
         index.append_turn_record(sid, {**args, "created_at": datetime.now().isoformat(timespec="seconds")})
         return {}
+    if request.get("mode") == "adaptive" and name not in {"read_file", "view_image"}:
+        from .adaptive import execute
+        result = await execute(root, request, record.get("aspect_ratio", "16:9"))
+        if name == "compose_video" or (name == "adaptive_ui" and args.get("action") == "compose"):
+            index.update_stage(sid, "rendered", "Adaptive Mode")
+        return result
     if name == "read_file":
         path = project_file(root, args["path"], TEXT)
         with path.open(encoding="utf-8") as stream:

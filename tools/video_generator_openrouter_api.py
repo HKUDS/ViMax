@@ -36,6 +36,10 @@ def _emit_progress(progress, stage: str, message: str, metadata: dict | None = N
         progress(stage, message, metadata or {})
 
 
+class VideoJobFailed(RuntimeError):
+    """Definitive rejection or terminal failure, not a transport timeout."""
+
+
 class VideoGeneratorOpenRouterAPI:
     def __init__(
         self,
@@ -59,9 +63,6 @@ class VideoGeneratorOpenRouterAPI:
         **kwargs,
     ) -> VideoOutput:
         progress = kwargs.get("progress")
-        request_timeout_seconds = _env_float("VIMAX_VIDEO_REQUEST_TIMEOUT_SECONDS", 60.0)
-        query_timeout_seconds = _env_float("VIMAX_VIDEO_QUERY_TIMEOUT_SECONDS", 600.0)
-        poll_interval_seconds = _env_float("VIMAX_VIDEO_POLL_INTERVAL_SECONDS", 10.0)
         payload = {
             "model": self.model,
             "prompt": prompt,
@@ -72,9 +73,14 @@ class VideoGeneratorOpenRouterAPI:
         if frame_images:
             payload["frame_images"] = frame_images
 
+        return await self.submit_video(payload, progress=progress)
+
+    async def submit_video(self, payload, *, progress=None, on_submit=None):
+        """Submit once. Adaptive callers persist the job ID before the first poll."""
         headers = self._headers()
+        request_timeout_seconds = _env_float("VIMAX_VIDEO_REQUEST_TIMEOUT_SECONDS", 60.0)
         timeout = aiohttp.ClientTimeout(total=request_timeout_seconds)
-        _emit_progress(progress, "video_create", f"Creating OpenRouter video generation task with {self.model}", {"model": self.model, "duration": payload["duration"], "resolution": payload["resolution"], "frame_count": len(frame_images)})
+        _emit_progress(progress, "video_create", f"Creating OpenRouter video generation task with {self.model}", {"model": self.model, "duration": payload["duration"], "resolution": payload["resolution"], "frame_count": len(payload.get("frame_images", []))})
 
         create_status, create_payload = await _post_json(
             f"{self.base_url}/videos",
@@ -84,17 +90,31 @@ class VideoGeneratorOpenRouterAPI:
             hard_timeout_seconds=request_timeout_seconds,
         )
         if create_status >= 400:
+            if 400 <= create_status < 500 and create_status != 408:
+                raise VideoJobFailed(f"OpenRouter video create failed with HTTP {create_status}: {create_payload}")
             raise RuntimeError(f"OpenRouter video create failed with HTTP {create_status}: {create_payload}")
         job_id = create_payload.get("id")
         polling_url = create_payload.get("polling_url")
+        if on_submit and job_id:
+            on_submit(job_id)
         if not job_id or not polling_url:
             raise RuntimeError(f"OpenRouter video create response missing id or polling_url: {create_payload}")
         _emit_progress(progress, "video_task_created", "OpenRouter video generation task created", {"model": self.model, "job_id": job_id, "status": create_payload.get("status")})
 
-        poll_url = _absolute_url(self.base_url, polling_url)
+        return await self.poll_video(job_id, polling_url, progress=progress, initial=create_payload)
+
+    async def poll_video(self, job_id, polling_url=None, *, progress=None, initial=None):
+        headers = self._headers()
+        request_timeout_seconds = _env_float("VIMAX_VIDEO_REQUEST_TIMEOUT_SECONDS", 60.0)
+        query_timeout_seconds = _env_float("VIMAX_VIDEO_QUERY_TIMEOUT_SECONDS", 600.0)
+        poll_interval_seconds = _env_float("VIMAX_VIDEO_POLL_INTERVAL_SECONDS", 10.0)
+        timeout = aiohttp.ClientTimeout(total=request_timeout_seconds)
+        poll_url = _absolute_url(self.base_url, polling_url or f"videos/{job_id}")
+        if not poll_url.startswith(self.base_url + "/"):
+            raise ValueError("Unexpected video polling endpoint.")
         deadline = asyncio.get_running_loop().time() + query_timeout_seconds if query_timeout_seconds > 0 else None
-        last_status = create_payload.get("status")
-        last_payload = create_payload
+        last_payload = initial or {}
+        last_status = last_payload.get("status")
         while deadline is None or asyncio.get_running_loop().time() < deadline:
             await asyncio.sleep(poll_interval_seconds)
             poll_status, poll_payload = await _get_json(
@@ -128,7 +148,7 @@ class VideoGeneratorOpenRouterAPI:
                 _emit_progress(progress, "video_completed", "OpenRouter video generation completed and downloaded", {"model": self.model, "job_id": job_id})
                 return VideoOutput(fmt="bytes", ext="mp4", data=data)
             if status in {"failed", "cancelled", "expired"}:
-                raise RuntimeError(f"OpenRouter video generation {status} for job {job_id}: {poll_payload.get('error') or poll_payload}")
+                raise VideoJobFailed(f"OpenRouter video generation {status} for job {job_id}: {poll_payload.get('error') or poll_payload}")
 
         raise RuntimeError(f"OpenRouter video generation timed out after {query_timeout_seconds:g}s for job {job_id}; last_status={last_status}; last_payload={last_payload}")
 
@@ -186,7 +206,7 @@ def _frame_images(reference_image_paths: List[str]) -> list[dict]:
 def _absolute_url(base_url: str, url: str) -> str:
     if url.startswith("http://") or url.startswith("https://"):
         return url
-    return urljoin(f"{base_url.rstrip('/')}/", url.lstrip("/"))
+    return urljoin(f"{base_url.rstrip('/')}/", url if url.startswith("/api/") else url.lstrip("/"))
 
 
 def _needs_authorization(url: str) -> bool:
@@ -196,7 +216,7 @@ def _needs_authorization(url: str) -> bool:
 async def _post_json(url: str, *, headers: dict[str, str], payload: dict, timeout: aiohttp.ClientTimeout, hard_timeout_seconds: float) -> tuple[int, dict]:
     async def request() -> tuple[int, dict]:
         async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.post(url, headers=headers, json=payload) as response:
+            async with session.post(url, headers=headers, json=payload, allow_redirects=False) as response:
                 return response.status, await response.json(content_type=None)
 
     return await asyncio.wait_for(request(), timeout=hard_timeout_seconds + 5)

@@ -12,7 +12,13 @@ import {expect, it} from 'vitest';
 const [major, minor] = process.versions.node.split('.').map(Number);
 const piAvailable = (major > 22 || (major === 22 && minor >= 19)) &&
   existsSync(new URL('./node_modules/@earendil-works/pi-coding-agent/package.json', import.meta.url));
-it.runIf(piAvailable).each(['source', 'installed'])('uses project tools and resumes the same project (%s)', async layout => {
+it.runIf(piAvailable).each([
+  ['source', undefined, 'experimental'],
+  ['installed', '2', 'experimental'],
+  ['source', '0', 'experimental'],
+  ['source', '0', 'adaptive'],
+  ['installed', '1', 'adaptive'],
+])('uses project tools and resumes the same project (%s, image limit %s, %s)', async (layout, imageLimit, mode) => {
   const requests = [];
   const auth = [];
   const provider = createServer(async (req, res) => {
@@ -27,7 +33,7 @@ it.runIf(piAvailable).each(['source', 'installed'])('uses project tools and resu
     }) + '\n\n');
     if (requests.length === 1) {
       write({role: 'assistant', tool_calls: [{index: 0, id: 'call_1', type: 'function', function: {
-        name: 'write_file', arguments: JSON.stringify({path: 'experimental/script.md', content: 'The lighthouse'}),
+        name: 'write_file', arguments: JSON.stringify({path: mode + '/script.md', content: 'The lighthouse'}),
       }}]});
       write({}, 'tool_calls');
     } else {
@@ -51,6 +57,9 @@ it.runIf(piAvailable).each(['source', 'installed'])('uses project tools and resu
   const server = spawn(process.execPath, [path.join(client, 'server.mjs')], {
     env: {...process.env, VIMAX_WORKSPACE_ROOT: root, VIMAX_WEB_PORT: '0', VIMAX_WEB_HOST: '127.0.0.1',
       VIMAX_AGENT_ENTRY: layout === 'installed' ? path.resolve(source, '../main_agent.py') : undefined,
+      VIMAX_EXPERIMENTAL_MAX_IMAGES: imageLimit,
+      VIMAX_ADAPTIVE_MAX_IMAGES: '2', VIMAX_ADAPTIVE_MAX_VIDEOS: '1',
+      VIMAX_VIDEO_BASE_URL: 'https://openrouter.ai/api/v1', VIMAX_VIDEO_MODEL: 'google/veo-3.1-lite',
       PYTHONPATH: '',
       VIMAX_PYTHON_CMD: process.env.VIMAX_PYTHON_CMD || 'python3',
       VIMAX_LLM_BASE_URL: 'http://127.0.0.1:' + provider.address().port + '/v1',
@@ -62,11 +71,17 @@ it.runIf(piAvailable).each(['source', 'installed'])('uses project tools and resu
     expect((await (await fetch(url + '/api/config')).json()).aspectRatios).toContain('16:9');
     const post = (route, body) => fetch(url + '/api/' + route, {method: 'POST',
       headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
-    const mode = 'experimental';
     const {sessionId} = await (await post('agent/start', {mode, newSession: true})).json();
     expect(sessionId).toBeTruthy();
+    expect((await (await fetch(url + '/api/sessions')).json()).sessions[0].creationMode).toBe(mode);
+    const policy = {images: Number(imageLimit || 0), videos: 1};
+    if (mode === 'adaptive') {
+      const state = await (await post('adaptive', {sessionId, action: 'state'})).json();
+      expect(state.caps.modes).toEqual(['text', 'frames']);
+      expect((await post('adaptive', {sessionId, action: 'generate_video'})).status).toBe(400);
+    }
     expect((await post('messages', {sessionId, text: 'wrong runtime'})).status).toBe(409);
-    expect((await post('messages', {sessionId, mode, text: 'Write the script'})).status).toBe(202);
+    expect((await post('messages', {sessionId, mode, policy, text: 'Write the script'})).status).toBe(202);
     // History is persisted just before "done". Wait for the same idle snapshot as the UI.
     async function history() {
       const {body} = await fetch(url + '/api/events?session=' + sessionId);
@@ -80,11 +95,20 @@ it.runIf(piAvailable).each(['source', 'installed'])('uses project tools and resu
       return snapshot.live ? [] : snapshot.messages;
     }
     await expect.poll(async () => (await history()).at(-1)?.text, {timeout: 15000}).toBe('Saved the script.');
-    expect(await readFile(path.join(root, '.working_dir', sessionId, 'experimental/script.md'), 'utf8')).toBe('The lighthouse');
+    expect(await readFile(path.join(root, '.working_dir', sessionId, mode + '/script.md'), 'utf8')).toBe('The lighthouse');
+    const system = requests[0].messages.find(m => m.role === 'system').content;
+    if (mode === 'adaptive') {
+      expect(system).toContain('adaptive/scene_N/storyboard.json');
+      expect(system).not.toContain('Never invoke a video model');
+    } else {
+      expect(system).toContain(imageLimit === '0' ? 'Image generation is disabled' : `Image generation limit this turn: ${imageLimit ?? 4}`);
+      expect(system).toContain('Never invoke a video model');
+    }
     expect(requests[0].tools.map(t => t.function.name).sort()).toEqual([
-      'design_characters', 'generate_image', 'generate_script', 'generate_storyboard', 'list_files',
+      'design_characters', ...(imageLimit === '0' ? [] : ['generate_image']), 'generate_script', 'generate_storyboard', 'list_files',
       'preview_render', 'read_file', 'render_code', 'render_image', 'view_image', 'write_file',
-    ]);
+      ...(mode === 'adaptive' ? ['generate_video', 'inspect_video', 'compose_video', 'list_assets', 'resume_video', 'save_decision', 'import_video'] : []),
+    ].sort());
     expect(requests[1].messages.some(m => m.role === 'tool' && JSON.stringify(m).includes('The lighthouse'))).toBe(true);
     expect(auth[0]).toBe('Bearer test-only');
     expect(JSON.stringify(requests)).not.toContain('test-only');
@@ -92,6 +116,7 @@ it.runIf(piAvailable).each(['source', 'installed'])('uses project tools and resu
     expect((await post('messages', {mode, sessionId, text: 'Continue'})).status).toBe(202);
     await expect.poll(async () => (await history()).length, {timeout: 10000}).toBe(5);
     expect(JSON.stringify(requests[2].messages)).toContain('Write the script');
+    if (mode === 'adaptive') expect(requests[2].tools.map(t => t.function.name)).not.toContain('generate_video');
   } finally {
     server.kill();
     provider.close();

@@ -6,6 +6,7 @@ import {sceneLabel} from './shotDependencies';
 import {mediaUrl, useArtifactDocuments} from './useArtifactDocuments';
 import {ResizablePanel} from './ResizablePanel';
 import {RegenerateButton, ShotEditor} from './ShotControls';
+import {PendingTakes, TakeControls} from './Adaptive';
 import {narrativeLabel, narrativeSections} from './narrative';
 import {BookOpen} from 'lucide-react';
 import {extractStoryboardPreviews, formatStructuredValue, friendlyArtifactTitle, friendlyFieldLabel,
@@ -17,7 +18,8 @@ type Preview = (artifact: Artifact) => void;
 const sourceFile = /\.(py|cpp|h|glsl|sh|svg)$/i;
 const ShotGraph = lazy(() => import('./ShotGraph'));
 
-export function ProjectArtifactsPanel({open, artifacts, generating, onClose, experimental}: {
+export function ProjectArtifactsPanel({open, artifacts, generating, onClose, experimental, adaptive}: {
+  adaptive?: boolean;
   experimental?: boolean;
   open: boolean; artifacts: Artifact[]; generating: string[]; onClose: () => void;
 }) {
@@ -27,10 +29,10 @@ export function ProjectArtifactsPanel({open, artifacts, generating, onClose, exp
     .sort((a, b) => a.path.localeCompare(b.path, undefined, {numeric: true})), [artifacts]);
   // Reuse a regular plan as a starting point, but never interleave two cuts of the same scene.
   const files = useMemo(() => {
-    const own = allFiles.filter(f => f.path.startsWith('experimental/'));
+    const own = allFiles.filter(f => f.path.startsWith(adaptive ? 'adaptive/' : 'experimental/'));
     if (experimental && own.some(f => isStoryboardArtifact(f) || narrativeLabel(f) || f.name === 'characters.json')) return own;
-    return allFiles.filter(f => !f.path.startsWith('experimental/'));
-  }, [allFiles, experimental]);
+    return allFiles.filter(f => !/^(adaptive|experimental)\//.test(f.path));
+  }, [allFiles, experimental, adaptive]);
   const boards = files.filter(isStoryboardArtifact);
   const cast = useMemo(() => castGroups(files), [files]);
   const {docs, errors, retry, loading} = useArtifactDocuments(!open || tab === 'files' || tab === 'story' ? [] : tab === 'graph'
@@ -41,10 +43,10 @@ export function ProjectArtifactsPanel({open, artifacts, generating, onClose, exp
       const items = files.filter(f => f.path.startsWith(dir));
       const still = items.find(f => f.path === dir + 'first_frame.png' && f.size > 0) ||
         items.find(f => f.kind === 'image' && /^first_frame\./i.test(f.name) && f.path === dir + f.name && f.size > 0) ||
-        items.find(f => f.path.startsWith('experimental/') && f.path === dir + 'preview.png' && f.size > 0);
+        items.find(f => /^(adaptive|experimental)\//.test(f.path) && f.path === dir + 'preview.png' && f.size > 0);
       const clips = items.filter(f => f.kind === 'video' && /^video\./i.test(f.name) && f.path === dir + f.name && f.size > 0);
       return {...shot, dir, still, clips, rest: items.filter(f => f !== still && !clips.includes(f) &&
-        !(f.path.startsWith('experimental/') && /^(preview\.png|first_frame_selector_output\.json)$/.test(f.name)))};
+        !(/^(adaptive|experimental)\//.test(f.path) && /^(preview\.png|first_frame_selector_output\.json)$/.test(f.name)))};
     }),
   })), [files, docs]);
   const [highlighted, highlight] = useState('');
@@ -89,6 +91,7 @@ export function ProjectArtifactsPanel({open, artifacts, generating, onClose, exp
         <ShotGraph files={files} docs={docs} loading={loading}/>
       </Suspense> : <div className="library-scroll" key={tab}>
         {tab === 'story' ? <StoryLibrary files={files} experimental={experimental}/> : tab === 'storyboard' ? <>
+          {adaptive && <PendingTakes/>}
           {scenes.some(s => s.shots.length) && <nav className="contact-sheet" aria-label="Storyboard overview">
             <h2>Storyboard overview</h2><div className="contact-tiles">
               {scenes.flatMap(({board, shots}) => shots.map(shot => {
@@ -102,7 +105,7 @@ export function ProjectArtifactsPanel({open, artifacts, generating, onClose, exp
               }))}
             </div>
           </nav>}
-          {cast.length > 0 && <section className="library-cast">{!files.some(f => f.path === 'experimental/characters.json') && <h2>Characters</h2>}
+          {cast.length > 0 && <section className="library-cast">{!files.some(f => /^(adaptive|experimental)\/characters\.json$/.test(f.path)) && <h2>Characters</h2>}
             {cast.map(group => group.document
               ? <CharacterFile key={group.scope} file={group.document} portraits={group.portraits} onPreview={setPreview}/>
               : <Portraits key={group.scope} images={group.portraits} onPreview={setPreview}/>)}
@@ -184,7 +187,7 @@ function CharacterFile({file, portraits, onPreview}: {file: Artifact; portraits:
   const members = castMembers(doc?.value ?? null, portraits);
   const used = new Set(members.flatMap(c => c.images));
   return <>
-    {file.path === 'experimental/characters.json' && (members.length > 0 || portraits.length > 0) && <h2>Characters</h2>}
+    {/^(adaptive|experimental)\/characters\.json$/.test(file.path) && (members.length > 0 || portraits.length > 0) && <h2>Characters</h2>}
     {members.map((c, i) => <article key={i} className="cast-member">
       <div className="cast-copy"><h3>{c.name}</h3>{c.notes.map((note, j) => <p key={j}>{note}</p>)}</div>
       <Portraits images={c.images} onPreview={onPreview}/>
@@ -220,6 +223,7 @@ function ShotList({shots, generating, highlighted, onPreview}: {shots: Shot[]; g
             exists={clips.length > 0} available={!!still && rest.some(f => f.name === 'shot_description.json')}/></div></div>
       </div>
       <p>{shot.description}</p>
+      <TakeControls dir={dir}/>
       {rest.length > 0 && <div className="shot-files">
         {rest.filter(f => f.kind === 'document').map(file => <FileItem key={file.url} file={file} compact onPreview={onPreview}/>)}
         <MediaGrid items={rest.filter(f => f.kind !== 'document')} onPreview={onPreview}/>
@@ -232,7 +236,7 @@ function FileLibrary({files, onPreview}: {files: Artifact[]; onPreview: Preview}
   const groups = new Map<string, Artifact[]>();
   for (const file of files) {
     const match = file.path.match(/^(.*?scene_\d+)\//i);
-    const id = file.path.startsWith('experimental/') ? 'experimental' : match?.[1] || '';
+    const id = file.path.match(/^(adaptive|experimental)\//)?.[1] || match?.[1] || '';
     if (!groups.has(id)) groups.set(id, []);
     groups.get(id)!.push(file);
   }
@@ -240,11 +244,11 @@ function FileLibrary({files, onPreview}: {files: Artifact[]; onPreview: Preview}
   const media = files.filter((a) => a.kind !== 'document');
   return <>{[...groups].sort(([a], [b]) => a === 'experimental' ? -1 : b === 'experimental' ? 1 : a.localeCompare(b, undefined, {numeric: true})).map(([group, entries]) =>
     <section key={group} className="library-file-group">
-      <h3 className="library-section-label">{group === 'experimental' ? 'Code to Video' : group ? sceneName(entries[0]) : 'Project files'}</h3>
-      {entries.filter(f => f.path === 'experimental/final_video.mp4').map(f =>
-        <video key={f.url} className="experimental-film" controls playsInline preload="none" poster={f.previewUrl && mediaUrl(f, true)} src={mediaUrl(f)} aria-label="Code to Video film"/>)}
+      <h3 className="library-section-label">{group === 'adaptive' ? 'Adaptive Mode' : group === 'experimental' ? 'Code to Video' : group ? sceneName(entries[0]) : 'Project files'}</h3>
+      {entries.filter(f => /^(adaptive|experimental)\/final_video\.mp4$/.test(f.path)).map(f =>
+        <video key={f.url} className="experimental-film" controls playsInline preload="none" poster={f.previewUrl && mediaUrl(f, true)} src={mediaUrl(f)} aria-label={group === 'adaptive' ? 'Adaptive film' : 'Code to Video film'}/>)}
       {entries.filter(f => f.kind === 'document').map((file) => <FileItem key={file.url} file={file} media={media} onPreview={onPreview}/>)}
-      <MediaGrid items={entries.filter(f => f.kind !== 'document' && f.path !== 'experimental/final_video.mp4')} onPreview={onPreview}/>
+      <MediaGrid items={entries.filter(f => f.kind !== 'document' && !/^(adaptive|experimental)\/final_video\.mp4$/.test(f.path))} onPreview={onPreview}/>
     </section>)}</>;
 }
 
@@ -253,7 +257,7 @@ function MediaTile({item, onPreview}: {item: Artifact; onPreview: Preview}) {
   const label = (video ? 'Play ' : 'Preview ') + visualArtifactLabel(item);
   return <button type="button" className={'shot-still' + (video ? ' shot-clip' : '')} aria-label={label} title={label} onClick={() => onPreview(item)}>
     {video && !item.previewUrl
-      ? <video src={mediaUrl(item)} muted playsInline preload={item.path.startsWith('experimental/') ? 'none' : 'metadata'} aria-hidden="true"/>
+      ? <video src={mediaUrl(item)} muted playsInline preload={/^(adaptive|experimental)\//.test(item.path) ? 'none' : 'metadata'} aria-hidden="true"/>
       : <img alt="" loading="lazy" src={mediaUrl(item, true)}/>}
     {video && <Play size={16}/>}
   </button>;
@@ -378,7 +382,7 @@ function visualArtifactLabel(artifact: Artifact): string {
     .replace(/\.[^.]+$/, '')
     .replace(/[_-]+/g, ' ')
     .replace(/\b\w/g, (character) => character.toUpperCase());
-  if (portrait && artifact.path.startsWith('experimental/')) return base;
+  if (portrait && /^(adaptive|experimental)\//.test(artifact.path)) return base;
   if (portrait) return `${portrait[1].replace(/^\d+_/, '')} · ${base}`;
   const context = [];
   if (scene !== undefined) context.push(`Scene ${Number(scene) + 1}`);

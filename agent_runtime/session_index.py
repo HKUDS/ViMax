@@ -117,6 +117,7 @@ class SessionIndex:
         style: str = "",
         session_id: str | None = None,
         project_name: str = "",
+        creation_mode: str = "",
     ) -> dict[str, Any]:
         data = self.load()
         sessions = data.setdefault("sessions", {})
@@ -130,6 +131,7 @@ class SessionIndex:
         (working_dir / "script2video").mkdir(parents=True, exist_ok=True)
         record = {
             "session_id": final_id,
+            **({"creation_mode": creation_mode} if creation_mode else {}),
             "project_name": clean_project_name,
             "working_dir": str(working_dir.relative_to(self.workspace_root)),
             "idea": idea,

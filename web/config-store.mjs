@@ -1,4 +1,4 @@
-import {readFile, rename, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, rename, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {parse, stringify} from 'yaml';
 import {appRoot, frameFormats as formats} from './server-lib.mjs';
@@ -35,6 +35,7 @@ export async function saveAgentConfig(repoRoot, input) {
     payload[section] = current;
   }
   const temporaryPath = `${configPath}.${process.pid}.tmp`;
+  await mkdir(path.dirname(configPath), {recursive: true, mode: 0o700});
   await writeFile(temporaryPath, stringify(payload, {lineWidth: 0}), {mode: 0o600});
   await rename(temporaryPath, configPath);
   return publicConfig(payload);
@@ -82,7 +83,7 @@ const MODEL_PRESETS = {
   'yunwu.ai': {llm: ['gpt-5.5', 'gpt-4o'], image: ['gemini-3.1-flash-image-preview', 'gemini-2.5-flash-image'], video: ['veo3.1-fast']},
   'openrouter.ai': {
     llm: ['openai/gpt-4o', 'google/gemini-2.5-flash', 'minimax/minimax-m4', 'deepseek/deepseek-v4.1-flash-1214'],
-    image: ['openai/gpt-image-2', 'google/gemini-nano-banana-3', 'black-forest-labs/flux.2-klein-4b'],
+    image: ['openai/gpt-image-2', 'google/gemini-nano-banana-3', 'bytedance-seed/seedream-5-5', 'black-forest-labs/flux.2-klein-4b'],
     video: ['google/veo-3.1-lite', 'bytedance/seedance-2.0-fast', 'minimax/hailuo-3-max', 'alibaba/happywan'],
   },
   'generativelanguage.googleapis.com': {llm: ['gemini-2.5-flash', 'gemini-2.5-pro'], image: ['gemini-2.5-flash-image'], video: ['gemini-omni-1.2-flash', 'veo-3.1-fast-generate-preview']},

@@ -117,6 +117,23 @@ const server = createServer(async (request, response) => {
     if (url.pathname === '/api/artifact' && request.method === 'GET') {
       return await streamArtifact(request, response, url.searchParams.get('session') || '', url.searchParams.get('path') || '');
     }
+    if (url.pathname === '/api/adaptive' && request.method === 'POST') {
+      if (!request.headers['content-type']?.startsWith('application/json') ||
+          (request.headers.origin && request.headers.origin !== url.origin)) return sendJson(response, 403, {error: 'Expected same-origin JSON.'});
+      const body = await readJsonBody(request);
+      const {sessionId, action} = body;
+      if (!['state', 'confirm', 'compose', 'lock', 'select', 'dismiss'].includes(action)) return sendJson(response, 400, {error: 'Unknown action.'});
+      if (!(await readSessionState(repoRoot)).sessions.some(s => s.sessionId === sessionId)) return sendJson(response, 404, {error: 'Project not found.'});
+      if (pending?.sessionId === sessionId && action !== 'state') return sendJson(response, 409, {error: 'Wait for the active turn.'});
+      const {command, args} = pythonCommand();
+      const job = execFileAsync(command, [...args, '-m', 'agent_runtime.experimental'], {
+        cwd: repoRoot, env: {...process.env, PYTHONPATH: pythonPath}, timeout: 300_000, maxBuffer: 16 << 20,
+      });
+      job.child.stdin.on('error', () => {});
+      job.child.stdin.end(JSON.stringify({name: 'adaptive_ui', mode: 'adaptive', sessionId, args: body}));
+      const result = JSON.parse((await job).stdout);
+      return sendJson(response, result.error ? 422 : 200, result);
+    }
     if (url.pathname === '/api/shot-actions' && request.method === 'POST') {
       if (!request.headers['content-type']?.startsWith('application/json') ||
           (request.headers.origin && request.headers.origin !== url.origin)) {
@@ -156,12 +173,12 @@ const server = createServer(async (request, response) => {
     if (url.pathname === '/api/agent/start' && request.method === 'POST') {
       const body = await readJsonBody(request);
       const mode = body.mode ?? 'chat';
-      if (!['chat', 'experimental'].includes(mode)) return sendJson(response, 400, {error: 'Invalid creation mode.'});
-      if (mode === 'experimental') {
+      if (!['chat', 'experimental', 'adaptive'].includes(mode)) return sendJson(response, 400, {error: 'Invalid creation mode.'});
+      if (mode !== 'chat') {
         if (!request.headers['content-type']?.startsWith('application/json') ||
             (request.headers.origin && request.headers.origin !== url.origin)) return sendJson(response, 403, {error: 'Expected same-origin JSON.'});
         const [major, minor] = process.versions.node.split('.').map(Number);
-        if (major < 22 || (major === 22 && minor < 19)) return sendJson(response, 409, {error: 'Code to Video requires Node.js 22.19 or newer.'});
+        if (major < 22 || (major === 22 && minor < 19)) return sendJson(response, 409, {error: 'Code to Video and Adaptive Mode require Node.js 22.19 or newer.'});
         if (!existsSync(path.join(webRoot, 'node_modules/@earendil-works/pi-coding-agent/package.json'))) {
           return sendJson(response, 409, {error: 'Install Pi in web with npm install --include=optional.'});
         }
@@ -177,7 +194,7 @@ const server = createServer(async (request, response) => {
     if (url.pathname === '/api/messages' && request.method === 'POST') {
       const body = await readJsonBody(request);
       if ((body.mode ?? 'chat') !== activeMode) return sendJson(response, 409, {error: 'Creation mode changed. Reconnect to the project.'});
-      if (activeMode === 'experimental' && (!request.headers['content-type']?.startsWith('application/json') ||
+      if (activeMode !== 'chat' && (!request.headers['content-type']?.startsWith('application/json') ||
           (request.headers.origin && request.headers.origin !== url.origin))) return sendJson(response, 403, {error: 'Expected same-origin JSON.'});
       const text = String(body.text || '').trim();
       if (!text) return sendJson(response, 400, {error: 'Message text is required'});
@@ -199,7 +216,8 @@ const server = createServer(async (request, response) => {
       pending = {sessionId: activeSessionId, mode: activeMode, text: String(body.displayText || text), events: []};
       turnVersion++;
       broadcast({type: 'user_message', message: pending.text});
-      agentProcess.stdin.write(JSON.stringify({kind: 'prompt', text, configVersion, sessionId: activeSessionId, aspectRatio: body.aspectRatio, skills}) + '\n');
+      agentProcess.stdin.write(JSON.stringify({kind: 'prompt', text, configVersion, sessionId: activeSessionId,
+        aspectRatio: body.aspectRatio, skills, policy: activeMode === 'adaptive' ? body.policy : undefined}) + '\n');
       return sendJson(response, 202, {ok: true});
     }
     if (url.pathname === '/api/agent/stop' && request.method === 'POST') {
@@ -250,7 +268,7 @@ async function startAgent({newSession, sessionId, projectName = '', mode}) {
   if (newSession && sessionId) throw new Error('Choose either a new or existing session');
   if (!newSession && !sessionId) throw Object.assign(new Error('A project is required'), {statusCode: 400});
   if (!newSession && agentProcess && activeSessionId === sessionId && mode === activeMode) return opening?.promise ?? sessionId;
-  if (!newSession && mode === 'experimental' && !(await readSessionState(repoRoot)).sessions.some(s => s.sessionId === sessionId)) {
+  if (!newSession && mode !== 'chat' && !(await readSessionState(repoRoot)).sessions.some(s => s.sessionId === sessionId)) {
     throw Object.assign(new Error('Project not found'), {statusCode: 404});
   }
   if (pending || opening) throw Object.assign(new Error('Another project is running. Wait for it to finish or stop it first.'), {statusCode: 409});
@@ -264,9 +282,9 @@ async function startAgent({newSession, sessionId, projectName = '', mode}) {
   activeSessionId = sessionId;
   activeMode = mode;
   const agentEntry = process.env.VIMAX_AGENT_ENTRY || 'main_agent.py';
-  const experiment = mode === 'experimental';
+  const experiment = mode !== 'chat';
   const workerArgs = experiment
-    ? [path.join(webRoot, 'experimental.mjs'), JSON.stringify({sessionId, projectName, python: pythonCommand()})]
+    ? [path.join(webRoot, 'experimental.mjs'), JSON.stringify({sessionId, projectName, mode, python: pythonCommand()})]
     : [...args, agentEntry, '--jsonl', '--stdin-repl', '--web-bridge', ...sessionArgs];
   const child = spawn(experiment ? process.execPath : command, workerArgs, {
     cwd: repoRoot,

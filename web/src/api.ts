@@ -62,14 +62,14 @@ export async function getJsonArtifact(artifact: Artifact): Promise<JsonValue> {
   return payload as JsonValue;
 }
 
-export type CreationMode = 'chat' | 'experimental';
+export type CreationMode = 'chat' | 'experimental' | 'adaptive';
 
 export async function startAgent(options: {sessionId?: string; newSession?: boolean; projectName?: string; mode?: CreationMode}) {
   return request<{ok: boolean; sessionId: string}>('/api/agent/start', {method: 'POST', body: JSON.stringify(options)});
 }
 
-export async function sendMessage(sessionId: string, text: string, displayText: string, steerTurnId?: string, aspectRatio?: string, mode: CreationMode = 'chat') {
-  return request<{ok: boolean}>('/api/messages', {method: 'POST', body: JSON.stringify({sessionId, text, displayText, steerTurnId, aspectRatio, mode})});
+export async function sendMessage(sessionId: string, text: string, displayText: string, steerTurnId?: string, aspectRatio?: string, mode: CreationMode = 'chat', policy?: object) {
+  return request<{ok: boolean}>('/api/messages', {method: 'POST', body: JSON.stringify({sessionId, text, displayText, steerTurnId, aspectRatio, mode, policy})});
 }
 
 export async function stopAgent(sessionId: string, turnId?: string) {
@@ -90,7 +90,7 @@ export function subscribeToEvents(sessionId: string, onEvent: (event: AgentEvent
   return () => source.close();
 }
 
-async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(url, {
     ...init,
     headers: {'Content-Type': 'application/json', ...(init.headers || {})},

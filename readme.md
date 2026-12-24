@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/Python-3.12-00d9ff?style=flat-square&logo=python&logoColor=white&labelColor=1a1a2e">
 	<a href="https://github.com/astral-sh/uv"><img src="https://img.shields.io/badge/uv-Ready-ff6b6b?style=flat-square&logo=uv&logoColor=white&labelColor=1a1a2e"></a>
 	<img src="https://img.shields.io/badge/License-MIT-4ecdc4?style=flat-square&logo=opensourceinitiative&logoColor=white" alt="MIT License">
-    <a href="https://github.com/HKUDS/ViMax/releases/tag/v1.4.1"><img src="https://img.shields.io/badge/Version-v1.4.1-2563eb?style=flat-square&labelColor=1a1a2e" alt="ViMax v1.4.1"></a>
+    <a href="https://github.com/HKUDS/ViMax/releases/tag/v1.5.0"><img src="https://img.shields.io/badge/Version-v1.5.0-2563eb?style=flat-square&labelColor=1a1a2e" alt="ViMax v1.5.0"></a>
     <a href='https://www.youtube.com/@AI-Creator-is-here'><img src='https://img.shields.io/badge/YouTube-ff0000?style=flat-square&logo=youtube&logoColor=white&labelColor=1a1a2e' /></a>
     <a href='https://arxiv.org/abs/2606.07649'><img src='https://img.shields.io/badge/arXiv-2606.07649-b31b1b?style=flat-square&logo=arxiv&logoColor=white&labelColor=1a1a2e' /></a>
   </p>
@@ -42,6 +42,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## News
 
+- **2026-12-24** **ViMax 1.5.0** introduces [**Adaptive Mode**](web/README.md#adaptive-mode), the default for new Web UI projects. A general-purpose coding agent chooses between code rendering, image generation, and video diffusion based on creative intent, visual quality, and budget. Reference assets with `@`, generate multiple shots in a single take, and refine individual shots without starting over.
 - **2026-12-23** **Web UI**: Edit and regenerate shots even in projects with over 400 files. ([PR #101](https://github.com/HKUDS/ViMax/pull/101))
 - **2026-12-22** **Script2Video** now prioritizes keyframes that other cameras depend on. ([PR #108](https://github.com/HKUDS/ViMax/pull/108))
 - **2026-12-21** **Idea2Video** now checks that every scene in the script has a storyboard, a camera plan, and shot descriptions before generating character portraits or rendering video. ([PR #107](https://github.com/HKUDS/ViMax/pull/107))
@@ -102,7 +103,9 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 Chat with ViMax, inspect project artifacts, browse storyboards shot by shot, and track rendering in the browser.
 
-In [Code to Video](web/README.md#code-to-video), Pi can revise the script, create or edit reference images, and write code to render a video locally without a video generation model.
+New projects open in [Adaptive Mode](web/README.md#adaptive-mode). Tag references with `@`, set a media budget, and let Pi choose between code, existing footage, and generation. Review takes and lock individual shots in Storyboard.
+
+Choose **Chat to Video** for the original ViMax workflow or [Code to Video](web/README.md#code-to-video) to render locally without a video model.
 
 ## Quick start
 
@@ -136,7 +139,7 @@ image_selection:
 <details>
 <summary>Use the terminal or browser interface</summary>
 
-Both interfaces share the project's configuration and sessions. With Node.js 18 or newer, install the interface you want once per workspace and ViMax version.
+Both interfaces share the project's configuration and sessions. Install the interface once per workspace and ViMax version. Use Node.js 22.19+ for Adaptive and Code to Video, or 18+ for Chat to Video.
 
 **Terminal**
 

@@ -81,7 +81,8 @@ class ImageGeneratorOpenRouterAPI:
     ) -> ImageOutput:
         references = list(reference_image_paths or [])
         nano_banana = self.model == "google/gemini-nano-banana-3"
-        reference_limit = 14 if nano_banana else 16
+        seedream = self.model == "bytedance-seed/seedream-5-5"
+        reference_limit = 10 if seedream else 14 if nano_banana else 16
         if len(references) > reference_limit:
             raise ValueError(f"{self.model} supports at most {reference_limit} reference images")
         if self.rate_limiter is not None:
@@ -102,7 +103,12 @@ class ImageGeneratorOpenRouterAPI:
         }
         if aspect_ratio:
             payload["aspect_ratio"] = aspect_ratio
-        if nano_banana:
+        if seedream:
+            resolution = kwargs.get("resolution") or "1K"
+            if resolution not in {"1K", "1.5K", "2K"}:
+                raise ValueError(f"{self.model} requires 1K, 1.5K or 2K resolution")
+            payload.update(resolution=resolution, output_format="png")
+        elif nano_banana:
             resolution = kwargs.get("resolution")
             if resolution is not None:
                 if resolution not in {"1K", "2K", "4K", "8K"}:

@@ -310,6 +310,8 @@ a:focus-visible {
 }
 .chat-dot-field.is-reading { opacity: .65; }
 .chat-dot-field[data-mode='experimental'] { --dot-tone: 45 154 244; --dot-base: .14; --dot-glint: .44; }
+.chat-dot-field[data-mode='adaptive'] { --dot-tone: 11 154 135; --dot-base: .15; --dot-glint: .5; }
+html[data-theme='dark'] .chat-dot-field[data-mode='adaptive'] { --dot-tone: 86 224 191; --dot-base: .13; --dot-glint: .42; }
 html[data-theme='dark'] .chat-dot-field { --dot-tone: 195 211 222; --dot-glint: .24; }
 html[data-theme='dark'] .chat-dot-field[data-mode='experimental'] { --dot-tone: 121 194 255; --dot-base: .13; --dot-glint: .38; }
 @media (prefers-reduced-motion: no-preference) {
@@ -396,7 +398,6 @@ html[data-theme='dark'] .chat-dot-field[data-mode='experimental'] { --dot-tone: 
 }
 
 .creation-mode label:has(:enabled) { cursor: pointer; }
-.creation-mode .mode-preview { opacity: .6; }
 .creation-mode label:has(:enabled):hover { color: var(--ink); }
 .creation-mode label:has(:checked):hover { color: #15171a; }
 
@@ -3269,6 +3270,43 @@ html[data-theme='dark'] .storyboard-panel > footer button:hover:not(:disabled) {
 .library-shots p, .library-text { margin: 8px 0; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
 .library-text { white-space: pre-wrap; }
 .experimental-film { display: block; width: 100%; max-height: 52vh; margin: 10px 0 14px; border-radius: 8px; background: #101114; }
+
+.slash-command-menu.asset-picker { overflow-y: auto; max-height: min(260px,35dvh); }
+.asset-picker button { grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; text-align: left; }
+.asset-picker button[aria-selected=true] { background: var(--sidebar); }
+.asset-picker img { width: 34px; height: 30px; border-radius: 4px; object-fit: cover; }
+.asset-picker button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.composer-attachments small[role=alert] { width: 100%; color: var(--amber); }
+.asset-tag select, .take-controls select { color: var(--ink); background: var(--surface-soft); border: none; max-width: 118px; font-size: 12px; }
+.media-budget, .assemble-cut, .take-controls > button, .cut-review button {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 12px;
+  padding: 7px; color: var(--muted); border: 0; background: transparent; border-radius: 6px;
+}
+.media-budget:hover, .media-budget[aria-expanded=true], .cut-review button:not(:disabled):hover,
+.assemble-cut:hover, .take-controls > button:hover { background: var(--sidebar); color: var(--ink); }
+.budget-menu {
+  display: grid; gap: 12px; font-size: 13px; padding: 16px; position: absolute; bottom: 50px; left: 12px;
+  width: min(284px, 100% - 24px); border: 1px solid var(--line); border-radius: 8px; color: var(--ink);
+  background: var(--surface); box-shadow: 0 6px 28px #0002; z-index: 18;
+}
+.budget-menu label, .cut-review label, .take-controls > div { display: flex; align-items: center; gap: 6px; }
+.budget-menu label:has(input[type=number]) { text-transform: capitalize; justify-content: space-between; }
+.budget-menu input[type=number], .cut-review input[type=number] {
+  border: 1px solid var(--line-strong); border-radius: 5px; color: var(--ink);
+  background: var(--surface-soft); width: 72px; padding: 5px;
+}
+.budget-menu small, .take-controls small { color: var(--muted); font-size: 12px; display: block; line-height: 1.5; }
+.take-controls, .cut-review { margin: 8px 0; color: var(--muted); font-size: 12px; }
+.take-controls > div { flex-wrap: wrap; }
+.take-controls span { margin-right: auto; font-weight: 550; }
+.take-controls video, .cut-review video { display: block; width: 100%; border-radius: 6px; margin: 8px 0; }
+.take-controls > button, .cut-review button, .assemble-cut { color: var(--blue); }
+.cut-review { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.cut-review summary { cursor: pointer; color: var(--amber); font-weight: 600; }
+.cut-review label { margin: 8px 0; flex-wrap: wrap; }
+.take-controls button:disabled, .cut-review button:disabled { opacity: .5; cursor: not-allowed; }
+@container chat-toolbar (max-width: 325px) { .creation-mode label { font-size: 11px; } }
+@media (max-width: 660px) { .media-budget span { display: none; } }
 .library-shots p { margin: 4px 0; }
 .shot-still, .shot-placeholder { width: 100%; aspect-ratio: 16/9; overflow: hidden;
   border: 1px solid var(--line-strong); border-radius: 4px; background: var(--proof-board); }

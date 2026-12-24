@@ -119,7 +119,7 @@ def render(root: Path, entry: Path, target: Path) -> tuple[str, bytes]:
         return result
 
 
-def preview_video(root: Path, video: Path) -> tuple[str, bytes]:
+def probe_video(root: Path, video: Path):
     probe = _sandbox(root, video, writable=False)
     raw = _run(probe + ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                         "stream=codec_name,width,height,avg_frame_rate,duration,nb_frames",
@@ -132,6 +132,12 @@ def preview_video(root: Path, video: Path) -> tuple[str, bytes]:
         raise ValueError("Expected an MP4 video stream with duration and frame rate.") from exc
     if not 0 < seconds <= 600:
         raise ValueError("Write a playable MP4 up to 10 minutes long to /out/video.mp4.")
+    return stream, seconds, fps
+
+
+def preview_video(root: Path, video: Path) -> tuple[str, bytes]:
+    stream, seconds, fps = probe_video(root, video)
+    probe = _sandbox(root, video, writable=False)
     frames = _run(probe + ["ffmpeg", "-v", "error", "-threads", "2", "-i", "/out/video.mp4",
                            "-vf", f"fps=3/{seconds},scale=288:288:force_original_aspect_ratio=decrease,tile=3x1",
                            "-frames:v", "1", "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1"], 40)

@@ -1,10 +1,26 @@
 # ViMax Web
 
-**Chat to Video** uses the ViMax agent loop by default. **Code to Video** uses the [Pi SDK](https://docs.pi.dev/latest/sdk) with the same project files, chat history and Web event stream.
+New projects start in **Adaptive Mode**. **Chat to Video** uses the original ViMax agent loop. Adaptive and **Code to Video** share the [Pi SDK](https://docs.pi.dev/latest/sdk), project files, chat history, and Web event stream.
 
-The runtime and production build support Node.js 18 or newer. For the Web test suite (`npm test`), use Node.js 22 LTS or newer supported by Vitest.
+Use Node.js 22.19+ and `npm ci --include=optional` in `web` for Pi and the Web tests. Chat to Video alone supports Node.js 18+.
 
 New workspaces use OpenRouter for chat, images, video, embeddings and reranking. Set your keys in Settings or the environment. An existing private configuration is not migrated.
+
+## Adaptive Mode
+
+Choose a chat model with vision and tool calling. For rendering, verification, and cutting clips, use the Linux sandbox described below. Both code-only and model-generated films need that sandbox for final assembly.
+
+1. Use **+** to upload files. Type `@` to tag a project asset and optionally specify its role, such as identity, location, or camera movement. Tagging alone does not upload it to a model.
+2. Open **Media limits**. Image and video submissions default to **0 per turn**. Set positive counts to authorize paid media calls. Chat, planning, and visual inspection can still incur LLM costs. By default only tagged assets can be sent to media generators. Enable **Allow agent-selected project references** for additional materials, including new code previews.
+3. Ask for a scene or a complete film. Pi can use existing media, code, generation, or a combination. A single request for consecutive shots uses one video submission. The server caps each turn at `VIMAX_ADAPTIVE_MAX_IMAGES` (default 4) and `VIMAX_ADAPTIVE_MAX_VIDEOS` (default 2). Zero disables the corresponding submission tool.
+4. In **Artifacts → Storyboard**, review any shared original. Verify the shot count and order, then mark the actual cut times in seconds. A group is not selected until confirmed. Keep the original and request a smaller group or a single retake if the shots do not match.
+5. Preview and switch versions, lock shots, or request a revision. **Assemble selected shots** rebuilds the final movie in storyboard order. Play it in **Files**. Resume a pending provider job before considering another paid request.
+
+For example: “Make a local motion study of two cars overtaking. Save the preview separately. Use it to guide a wide shot and a cockpit view if my model supports motion references. Otherwise keep the motion in code.”
+
+Use **Models** and **Settings** for provider configuration. The included [OpenRouter adapter](https://openrouter.ai/docs/guides/overview/multimodal/video-generation) distinguishes text, first/last frames, and subject references. The initial multi-shot reference path targets [HappyWan](https://openrouter.ai/alibaba/happywan). Image references can be inline. To enable HappyWan video and audio references, an operator must configure a trusted `VIMAX_ADAPTIVE_UPLOAD_URL`. It accepts HTTPS POSTs with raw media and its content type, optionally authenticated with `VIMAX_ADAPTIVE_UPLOAD_TOKEN` as a bearer token, and returns `{"url":"https://…"}`. Use temporary URLs accessible to the provider. No upload service is bundled. Unsupported inputs are rejected rather than converted to first frames.
+
+Adaptive saves reusable previews in `adaptive/previs/`, immutable originals and confirmed intervals in `adaptive/takes/`, and the assembled cut in `adaptive/final_video.mp4`. Keep the project's `.adaptive/` metadata with the media when moving it.
 
 ## Code to Video
 
@@ -16,7 +32,7 @@ Use Node.js 22.19 or newer and run `npm ci --include=optional` in `web`. For loc
 
 Pi can use ViMax's planning tools as a starting point, revise or replace individual steps, or write the entire plan itself. Every film still has a screenplay, a cast list (empty for scenes without characters), references for visible characters, and a storyboard. Pi renders individual shots before assembling the final cut. Shots can combine model images, uploaded assets, and code. Without a keyframe, the storyboard shows a still from the clip.
 
-Each image model call requests one image. Set `VIMAX_EXPERIMENTAL_MAX_IMAGES` to limit calls per turn (default `4`, `0` disables the image model). Code-generated images still work at zero. Chat, planning and image requests use the configured providers and can incur charges.
+Pi weighs creative intent, visual quality and cost when choosing between code, existing assets and generated images. It may use paid image generation without asking first. Set `VIMAX_EXPERIMENTAL_MAX_IMAGES` to cap calls per turn (default `4`, one image per call). Set it to `0` to disable the image model while keeping code-generated images available. Chat and planning requests may still incur charges.
 
 Pi saves its files under `experimental/`. Renderer programs run offline with the project mounted read-only. They can use `/tmp` for scratch space and write one PNG to `/out/image.png` or one MP4 to `/out/video.mp4`. Direct SVG rendering requires FFmpeg with librsvg. ViMax verifies each movie and returns metadata and three frames to Pi. The final movie is `experimental/final_video.mp4`; the standard workflow's files are unchanged.
 
