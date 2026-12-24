@@ -34,7 +34,7 @@
 
 ## Why ViMax?
 
-ViMax turns an idea (Idea2Video), a screenplay (Script2Video), or a novel (Novel2Video) into a multi-shot video. It plans the story and storyboard first, then carries character references and keyframes across cuts so people and places stay recognizable. Independent shots can render in parallel before ViMax assembles the final sequence. With the [ViMax plugin](integrations/README.md), your own agent can draft a script with ViMax, review the storyboard with you, and render once you approve.
+ViMax turns an idea, a screenplay, or a novel into a coherent multi-shot video. It plans the story, builds storyboards, and maintains visual consistency across shots through shared character and scene references. With **Adaptive Mode**, ViMax autonomously combines code-based rendering, existing footage, image generation, and video diffusion based on creative intent, visual quality, and budget. You can review storyboards, lock individual shots, and refine specific moments without starting over. Through the [ViMax plugin](integrations/README.md), your own agent can collaborate with ViMax throughout the creative process, from script development to the final cut.
 
 [Web UI](#web-ui) · [Quick start](#quick-start)
 
