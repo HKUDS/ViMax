@@ -3,7 +3,7 @@ import asyncio
 from pydantic import BaseModel, Field
 from tenacity import retry, stop_after_attempt
 
-from langchain.chat_models.base import BaseChatModel
+from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 from interfaces import CharacterInScene, ShotDescription, ShotBriefDescription
 
