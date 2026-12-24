@@ -1,5 +1,5 @@
 export type SessionSummary = {
-  creationMode?: 'adaptive' | 'experimental';
+  creationMode: 'chat' | 'adaptive' | 'experimental';
   aspectRatio: string;
   sessionId: string;
   projectName: string;
@@ -78,7 +78,7 @@ export type AgentEvent = {
   sessions?: SessionSummary[];
   tool?: {id?: string; name?: string; requested_name?: string};
   progress?: {stage?: string; message?: string; metadata?: Record<string, unknown>};
-  tool_result?: {name?: string; ok?: boolean; content?: string; metadata?: Record<string, unknown>};
+  tool_result?: {id?: string; name?: string; ok?: boolean; content?: string; metadata?: Record<string, unknown>};
   session?: {
     active_session_id?: string;
     session?: {

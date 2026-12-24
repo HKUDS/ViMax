@@ -8,7 +8,7 @@ from typing import Any
 import yaml
 from utils.image_selection import image_candidate_count_from_config
 
-DEFAULT_LLM_MODEL = "gpt-5.5"
+DEFAULT_LLM_MODEL = "gpt-6.3-astra"
 DEFAULT_LLM_MODEL_PROVIDER = "openai"
 DEFAULT_NARRATIVE_MAX_TOKENS = 16_384
 DEFAULT_LLM_BASE_URL = "https://yunwu.ai/v1"
@@ -50,7 +50,10 @@ def config_value(section: str, key: str, env_names: list[str], default: str = ""
 
 
 def llm_model(workspace_root: str | Path = ".") -> str:
-    return config_value("llm", "model", ["VIMAX_LLM_MODEL"], DEFAULT_LLM_MODEL, workspace_root)
+    default = DEFAULT_LLM_MODEL
+    if api_provider_from_base_url(llm_base_url(workspace_root)) == "openrouter":
+        default = "openai/" + default
+    return config_value("llm", "model", ["VIMAX_LLM_MODEL"], default, workspace_root)
 
 
 def narrative_max_tokens(workspace_root: str | Path = ".") -> int:

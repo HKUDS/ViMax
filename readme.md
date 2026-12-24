@@ -42,6 +42,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## News
 
+- **2026-12-25** [**Adaptive Mode**](web/README.md#adaptive-mode) can now use ViMax to plan stories and camera angles, select keyframes, and render independent shots in parallel. The [Web UI](#web-ui) keeps projects and chats separate for each mode. Use the conversation timeline to jump back to any turn.
 - **2026-12-24** **ViMax 1.5.0** introduces [**Adaptive Mode**](web/README.md#adaptive-mode), the default for new Web UI projects. A general-purpose coding agent chooses between code rendering, image generation, and video diffusion based on creative intent, visual quality, and budget. Reference assets with `@`, generate multiple shots in a single take, and refine individual shots without starting over.
 - **2026-12-23** **Web UI**: Edit and regenerate shots even in projects with over 400 files. ([PR #101](https://github.com/HKUDS/ViMax/pull/101))
 - **2026-12-22** **Script2Video** now prioritizes keyframes that other cameras depend on. ([PR #108](https://github.com/HKUDS/ViMax/pull/108))
@@ -49,7 +50,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 - **2026-12-18** **ViMax 1.4.1** locks the project aspect ratio in **Code to Video** after the first image or clip is rendered. ([PR #104](https://github.com/HKUDS/ViMax/pull/104))
 - **2026-12-17** **ViMax 1.4.0** adds [**Code to Video**](web/README.md#code-to-video) to the Web UI. Pi can draft or revise a storyboard, then write code to render each shot locally and assemble the final cut. No video generation model is required.
 - **2026-12-16** Improved rendering reliability by preventing camera dependency deadlocks and validating cached camera trees when resuming projects. ([PR #100](https://github.com/HKUDS/ViMax/pull/100))
-- **2026-12-15** 🎬 Added a creation mode selector to the Web UI. **Chat to Video** remains the default.
+- **2026-12-15** 🎬 Added a creation mode selector to the Web UI.
 - **2026-12-14** 🛠️ Improved rendering reliability by preventing interrupted downloads from leaving incomplete keyframes and video clips. ([PR #99](https://github.com/HKUDS/ViMax/pull/99))
 - **2026-12-11** 🚀 **ViMax 1.3.0:** Switch models and aspect ratios from chat, steer the agent mid-turn, and review scripts and storyboards side by side with the conversation. Edit a shot prompt and regenerate just its keyframe or clip. This update also adds a scripting CLI, opt-in Bash and prompt skills, and support for Nano Banana 3, HappyWan, and MiniMax M4.
 - **2026-12-06** 🎬 Added **MiniMax H3 Max** for text-to-video and image-to-video generation, with optional first and last keyframes.
@@ -98,14 +99,14 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 ## Web UI
 
 <div align="center">
-  <img src="assets/vimax-workspace-storyboard.png" width="100%" alt="ViMax in dark mode with the project list on the left, the chat input in the center, and the Storyboard panel open on the right">
+  <img src="assets/vimax-workspace-storyboard.png" width="100%" alt="ViMax in Adaptive Mode with the project list on the left, the prompt box in the center, and the Storyboard panel on the right">
 </div>
 
 Chat with ViMax, inspect project artifacts, browse storyboards shot by shot, and track rendering in the browser.
 
-New projects open in [Adaptive Mode](web/README.md#adaptive-mode). Tag references with `@`, set a media budget, and let Pi choose between code, existing footage, and generation. Review takes and lock individual shots in Storyboard.
+New projects open in [Adaptive Mode](web/README.md#adaptive-mode). Tag references with `@` and let Pi choose between code, existing footage, and paid image or video generation. Review takes and lock individual shots in Storyboard.
 
-Choose **Chat to Video** for the original ViMax workflow or [Code to Video](web/README.md#code-to-video) to render locally without a video model.
+Choose **Classic Mode** for the original ViMax workflow or [Code to Video](web/README.md#code-to-video) to render locally without a video model.
 
 ## Quick start
 
@@ -139,7 +140,7 @@ image_selection:
 <details>
 <summary>Use the terminal or browser interface</summary>
 
-Both interfaces share the project's configuration and sessions. Install the interface once per workspace and ViMax version. Use Node.js 22.19+ for Adaptive and Code to Video, or 18+ for Chat to Video.
+Both interfaces share the project's configuration and sessions. Install the interface once per workspace and ViMax version. Use Node.js 22.19+ for Adaptive and Code to Video, or 18+ for Classic Mode.
 
 **Terminal**
 

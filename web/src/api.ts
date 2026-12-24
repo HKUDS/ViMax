@@ -62,7 +62,7 @@ export async function getJsonArtifact(artifact: Artifact): Promise<JsonValue> {
   return payload as JsonValue;
 }
 
-export type CreationMode = 'chat' | 'experimental' | 'adaptive';
+export type CreationMode = SessionSummary['creationMode'];
 
 export async function startAgent(options: {sessionId?: string; newSession?: boolean; projectName?: string; mode?: CreationMode}) {
   return request<{ok: boolean; sessionId: string}>('/api/agent/start', {method: 'POST', body: JSON.stringify(options)});

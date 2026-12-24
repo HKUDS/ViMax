@@ -1,18 +1,30 @@
 # ViMax Web
 
-New projects start in **Adaptive Mode**. **Chat to Video** uses the original ViMax agent loop. Adaptive and **Code to Video** share the [Pi SDK](https://docs.pi.dev/latest/sdk), project files, chat history, and Web event stream.
+The Web UI defaults to **Adaptive Mode**. Each mode has its own project list. Switching modes returns to the last project in that mode, with its own conversation, uploads and artifacts. New projects belong to the selected mode.
 
-Use Node.js 22.19+ and `npm ci --include=optional` in `web` for Pi and the Web tests. Chat to Video alone supports Node.js 18+.
+**Classic Mode** uses the original ViMax agent loop. Adaptive and **Code to Video** use the [Pi SDK](https://docs.pi.dev/latest/sdk).
+
+Use Node.js 22.19+ and `npm ci --include=optional` in `web` for Pi and the Web tests. Classic Mode alone supports Node.js 18+.
 
 New workspaces use OpenRouter for chat, images, video, embeddings and reranking. Set your keys in Settings or the environment. An existing private configuration is not migrated.
 
 ## Adaptive Mode
 
+Pi can use any part of the native ViMax workflow, revise its output, or skip it entirely. For an idea or script, `plan_narrative` saves a separate draft in **Artifacts → Story** with scene details in **Files**. It uses the chat model and does not change the active storyboard.
+
+For an existing storyboard, `construct_camera_tree` analyzes one scene (for example, `scene_0`) without rerunning the script planner. Shots sharing a `cam_idx` use the same camera; shots without one get separate cameras. The suggested reference shots and missing visual details are saved in **Files**. Analysis never starts a transition or enforces a render order.
+
+For visual references, `generate_character_views` costs one image per requested view. `generate_keyframe_candidates` generates two to four images in parallel and uses vision chat to select a winner. `derive_camera_view` can extract a still locally from an MP4 or spend one video submission to generate a transition from an authorized first frame. Local `detect_shot_boundaries` suggests cut times; it never confirms them.
+
+For long fiction, upload a UTF-8 `.txt` or `.md` file (up to 8 MiB) and ask Pi to plan the adaptation. The optional `plan_novel` tool uses the configured chat, embedding and reranking services, which may incur charges. Open **Artifacts → Story** for the outline, synopsis and event drafts. The cast and detailed scene data are in **Files**. Planning does not replace the active screenplay or start a render. The same source and models reuse saved work.
+
+Pi can request independent shots together. ViMax runs up to two at once per project. Set `VIMAX_ADAPTIVE_RENDER_CONCURRENCY` to 1 through 4 before starting the server (1 for serial execution). A multi-shot take reserves all its shots. If one task fails, successful shots remain available and pending video jobs with a saved job ID can be resumed without another submission.
+
 Choose a chat model with vision and tool calling. For rendering, verification, and cutting clips, use the Linux sandbox described below. Both code-only and model-generated films need that sandbox for final assembly.
 
 1. Use **+** to upload files. Type `@` to tag a project asset and optionally specify its role, such as identity, location, or camera movement. Tagging alone does not upload it to a model.
-2. Open **Media limits**. Image and video submissions default to **0 per turn**. Set positive counts to authorize paid media calls. Chat, planning, and visual inspection can still incur LLM costs. By default only tagged assets can be sent to media generators. Enable **Allow agent-selected project references** for additional materials, including new code previews.
-3. Ask for a scene or a complete film. Pi can use existing media, code, generation, or a combination. A single request for consecutive shots uses one video submission. The server caps each turn at `VIMAX_ADAPTIVE_MAX_IMAGES` (default 4) and `VIMAX_ADAPTIVE_MAX_VIDEOS` (default 2). Zero disables the corresponding submission tool.
+2. By default only tagged assets can be sent to media generators. Under **Project reference access**, enable **Allow agent-selected project references** to let Pi use additional materials for this turn.
+3. Ask for a scene or a complete film. Pi can use existing media, code, or paid generation without a per-turn cap or separate approval. A single request for consecutive shots uses one video submission. Chat, planning, and visual inspection can also incur charges.
 4. In **Artifacts → Storyboard**, review any shared original. Verify the shot count and order, then mark the actual cut times in seconds. A group is not selected until confirmed. Keep the original and request a smaller group or a single retake if the shots do not match.
 5. Preview and switch versions, lock shots, or request a revision. **Assemble selected shots** rebuilds the final movie in storyboard order. Play it in **Files**. Resume a pending provider job before considering another paid request.
 
@@ -34,11 +46,15 @@ Pi can use ViMax's planning tools as a starting point, revise or replace individ
 
 Pi weighs creative intent, visual quality and cost when choosing between code, existing assets and generated images. It may use paid image generation without asking first. Set `VIMAX_EXPERIMENTAL_MAX_IMAGES` to cap calls per turn (default `4`, one image per call). Set it to `0` to disable the image model while keeping code-generated images available. Chat and planning requests may still incur charges.
 
-Pi saves its files under `experimental/`. Renderer programs run offline with the project mounted read-only. They can use `/tmp` for scratch space and write one PNG to `/out/image.png` or one MP4 to `/out/video.mp4`. Direct SVG rendering requires FFmpeg with librsvg. ViMax verifies each movie and returns metadata and three frames to Pi. The final movie is `experimental/final_video.mp4`; the standard workflow's files are unchanged.
+Pi saves its files under `experimental/`. The final movie is `experimental/final_video.mp4`; the standard workflow's files are unchanged.
+
+### Bash in both modes
+
+Adaptive Mode and Code to Video use Pi's native `bash` tool with an offline Linux sandbox, not a host shell. Pi can inspect files, compile, debug and run installed programs. The project is read-only, `/tmp` is disposable and each command has a 180-second limit. Use `write_file` to keep source code. To publish a movie, Pi specifies a project-relative `path` on the Bash call and writes `/out/video.mp4` in that command. ViMax verifies the movie and returns sample frames. Use `render_image` for PNGs. Direct SVG rendering requires FFmpeg with librsvg.
 
 ## Workspace
 
-Open **Artifacts** at the top right of the workspace. **Story** shows expandable narrative text, including the screenplay and any novel synopsis. In **Storyboard**, select a tile in the project overview to jump to its shot. The cast and their portraits follow the overview, then the shots from every scene in order. Dots mark a keyframe or clip currently being generated. **Files** includes project documents, uploads and renders. In **Chat to Video**, **Shot Graph** maps camera dependencies and selected frame references. Use the expand arrows for a full-window view.
+Open **Artifacts** at the top right of the workspace. **Story** shows expandable narrative text, including the screenplay and any novel synopsis. In **Storyboard**, select a tile in the project overview to jump to its shot. The cast and their portraits follow the overview, then the shots from every scene in order. Dots mark a keyframe or clip currently being generated. **Files** includes project documents, uploads and renders. In **Classic Mode**, **Shot Graph** maps camera dependencies and selected frame references. Use the expand arrows for a full-window view.
 
 The **Skills** switch in the composer enables optional [prompt skills](../integrations/README.md#prompt-skills) for future turns across workspace chats. Use the chevron to browse without enabling them.
 

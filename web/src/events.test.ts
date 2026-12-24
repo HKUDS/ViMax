@@ -2,6 +2,18 @@ import {describe, expect, it} from 'vitest';
 import {applyAgentEvent, appendLocalUser, composeAgentPrompt, createChatState, humanize} from './events';
 
 describe('agent event mapping', () => {
+  it('tracks simultaneous calls to the same tool by id, including replay', () => {
+    const live = {text: 'render', turnId: 't', events: [
+      {type: 'tool_start', tool: {id: 'a', name: 'bash'}},
+      {type: 'tool_start', tool: {id: 'b', name: 'bash'}},
+      {type: 'tool_result', tool_result: {id: 'a', name: 'bash', ok: false, content: 'Bad source'}},
+    ], generating: ['b']};
+    const state = applyAgentEvent(createChatState(), {type: 'workspace_snapshot', live});
+    expect(state.messages.slice(1).map(m => m.status)).toEqual(['error', 'running']);
+    expect(state.generating).toEqual(['b']);
+    const done = applyAgentEvent(state, {type: 'tool_result', tool_result: {id: 'b', name: 'bash', ok: true}});
+    expect(done.messages.slice(1).map(m => m.status)).toEqual(['error', 'done']);
+  });
   it('restores active shot slots independently of replay and clears them on stop or completion', () => {
     const live = {text: 'render', events: [], generating: ['a', 'b']};
     const s = applyAgentEvent(createChatState(), {type: 'workspace_snapshot', live});

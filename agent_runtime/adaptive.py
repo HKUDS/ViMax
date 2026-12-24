@@ -1,27 +1,18 @@
 """Adaptive operations for the existing Pi bridge, not an independent agent loop."""
+import hashlib
 import json
 import math
-import os
 import re
 import shutil
+from contextlib import ExitStack
 
 from . import adaptive_provider as provider
-from .adaptive_media import compose, confirm, finish_take, inspect
+from .adaptive_media import boundaries, camera_view, compose, confirm, inspect, prepare_take
 from .adaptive_store import (SHOT, group, guard_board, install, project, public_asset,
-                             references, refresh_assets, resolve, shot_keys, snapshot, take_file, uid)
+                             references, refresh_assets, resolve, resource_lock, shot_keys, take_file, uid)
 from .experimental import (TEXT, _check_cut, _validate_document, cache_thumbnail, generate_image,
                            plan, preview, project_file, save_text)
-from .experimental_render import render, render_image
-
-
-def limits():
-    result = {}
-    for kind, default in (("images", 4), ("videos", 2)):
-        try:
-            result[kind] = max(0, int(os.getenv(f"VIMAX_ADAPTIVE_MAX_{kind.upper()}", default)))
-        except ValueError:
-            result[kind] = 0
-    return result
+from .experimental_render import bash, render_image
 
 
 def begin(root, request):
@@ -34,19 +25,11 @@ def begin(root, request):
             if any(p["asset_id"] == asset["asset_id"] for p in picks):
                 raise ValueError("Choose one role per tagged asset.")
             picks.append({**public_asset(asset), "role": asset["role"]})
-        counts = {}
-        for kind, maximum in limits().items():
-            n = options.get(kind, 0)
-            if type(n) is not int or not 0 <= n <= maximum:
-                raise ValueError(f"Authorize 0 to {maximum} {kind} per turn.")
-            counts[kind] = n
         caps = provider.capabilities()
-        if counts["videos"] and not caps["verified"]:
-            raise ValueError(caps["reason"])
         turn = request["turn"]
         if picks:
             state["mentions"].append({"turn": turn, "assets": picks})
-        state["turn"] = {"id": turn, **counts, "picks": picks, "caps": caps,
+        state["turn"] = {"id": turn, "picks": picks, "caps": caps,
                          "share": options.get("share") is True}
         return {**state["turn"], "locked": state["locked"], "selected": state["selected"],
                 "decisions": state["decisions"][-16:], "prior_mentions": state["mentions"][-4:],
@@ -86,22 +69,11 @@ def ui(root, state, args):
         raise ValueError("Unknown editor action.")
     refresh_assets(root, state)
     return {"assets": [public_asset(a) for a in state["assets"].values() if not a["missing"]],
-            "limits": limits(), "caps": provider.capabilities(),
+            "caps": provider.capabilities(),
             "takes": [{k: v for k, v in take.items() if k in {"id", "keys", "segments", "duration", "method", "status"}}
                       for take in state["takes"].values()],
             "locked": state["locked"], "selected": state["selected"], "stale": state.get("stale", False),
             "mentions": state["mentions"]}
-
-
-def check_budget(state, kind):
-    if state["turn"][kind] <= 0:
-        raise ValueError(f"No {kind} remaining this turn. Use existing assets or local code.")
-
-
-def spend(root, state, kind):
-    check_budget(state, kind)
-    state["turn"][kind] -= 1
-    snapshot(root, state)
 
 
 def media_references(root, state, refs):
@@ -121,10 +93,8 @@ def clean_text(value):
     return value
 
 
-def new_take(state, keys, method):
-    take = {"id": uid(), "keys": keys, "status": "draft", "method": method}
-    state["takes"][take["id"]] = take
-    return take
+def new_take(keys, method):
+    return {"id": uid(), "keys": keys, "status": "draft", "method": method}
 
 
 def shot_plan(args, keys):
@@ -145,7 +115,7 @@ def shot_plan(args, keys):
     return result
 
 
-async def video(root, state, name, args, ratio):
+def prepare_video(root, state, name, args, ratio):
     turn = state["turn"]
     caps = provider.capabilities()
     if caps != turn["caps"] or not caps["verified"]:
@@ -158,21 +128,31 @@ async def video(root, state, name, args, ratio):
         request = take["request"]
         unique = []
     else:
-        check_budget(state, "videos")
+        camera = name == "derive_camera_view"
+        if camera:
+            from agents.camera_image_generator import transition_prompt
+
+            if "seconds" in args or args.get("first_frame", {}).get("role") != "first_frame":
+                raise ValueError("Provide an authorized first_frame to generate a transition, or an existing MP4 path.")
+            prompt = transition_prompt(clean_text(args["first_description"]), clean_text(args["second_description"]))
+            args = dict(mode="frames", duration=args["duration"], references=[args["first_frame"]], prompt_parts=[prompt])
+            keys = []
+        else:
+            keys = group(root, state, args["scene"], args["shot_ids"])
+            _check_cut(root, root / "adaptive" / keys[0] / "video.mp4", "adaptive")
         if not isinstance(args["prompt_parts"], list) or not args["prompt_parts"]:
             raise ValueError("Describe the intended action with a list of prompt parts.")
-        keys = group(root, state, args["scene"], args["shot_ids"])
-        if any(set(t["keys"]).intersection(keys) and t["status"] in {"submitting", "polling"}
+        if any((set(t["keys"]).intersection(keys) or (camera and t["method"] == "Camera"))
+               and t["status"] in {"submitting", "polling"}
                for t in state["takes"].values()):
             raise ValueError("Submission unresolved. Resume the existing job or verify it with the provider. Do not resubmit.")
-        _check_cut(root, root / "adaptive" / keys[0] / "video.mp4", "adaptive")
         mode = "edit" if name == "edit_video" else args["mode"]
         if name != "edit_video" and mode not in ("reference", "text", "frames"):
             raise ValueError("Use edit_video for editing.")
         refs = media_references(root, state, args.get("references", []))
         parts = args["prompt_parts"]
         prompt, bindings, unique = provider.compile_prompt(refs, parts, mode)
-        provider.check_inputs(caps, mode, unique, args["duration"], ratio, len(keys))
+        provider.check_inputs(caps, mode, unique, args["duration"], ratio, len(keys) or 1)
         if any(r["role"] not in caps["roles"].get(r["type"], []) for r in refs) and mode == "reference":
             raise ValueError("Unsupported reference role.")
         shots = shot_plan(args, keys)
@@ -182,27 +162,50 @@ async def video(root, state, name, args, ratio):
         request = dict(mode=mode, model=caps["model"], provider=caps["provider"], ratio=ratio,
                        duration=args["duration"], shots=shots, prompt_parts=parts, compiled=clean_text(prompt),
                        bindings=bindings, references=[{k: r[k] for k in ("id", "asset_id", "version", "role", "type")} for r in refs])
-        take = new_take(state, keys, "Diffusion")
+        take = new_take(keys, "Camera" if camera else "Diffusion")
         take["request"] = request
+    check_group(root, state, take)
+    return take, caps, unique
+
+
+def check_turn(state, turn):
+    if not turn or state.get("turn", {}).get("id") != turn:
+        raise ValueError("Expired turn.")
+
+
+def check_group(root, state, take):
+    if take["method"] == "Camera":
+        return
     keys = take["keys"]
     group(root, state, keys[0].split("/")[0], [int(k.split("/")[-1]) for k in keys])
 
+
+async def video(root, turn, take, caps, unique):
+    # Reload the ledger at every boundary: other shots can finish while we poll.
     def submitting():
-        take["status"] = "submitting"
-        spend(root, state, "videos")
+        with project(root) as state:
+            check_turn(state, turn)
+            check_group(root, state, take)
+            take["status"] = "submitting"
+            state["takes"][take["id"]] = take
 
     def submitted(job):
         if not isinstance(job, str) or not re.fullmatch(r"[\w.-]{1,200}", job):
             raise ValueError("Invalid job id.")
-        take.update(status="polling", job=job)
-        snapshot(root, state)
+        with project(root) as state:
+            saved = state["takes"][take["id"]]
+            if saved["status"] != "submitting":
+                raise ValueError("Submission no longer active.")
+            take.update(status="polling", job=job)
+            saved.update(status="polling", job=job)
 
     try:
-        output = await provider.generate(caps, request, unique, submitted,
-                                         take.get("job") if resume else None, submitting)
+        output = await provider.generate(caps, take["request"], unique, submitted, take.get("job"), submitting)
     except provider.JobRejected:
-        take["status"] = "failed"
-        snapshot(root, state)
+        with project(root) as state:
+            saved = state["takes"].get(take["id"])
+            if saved and saved["status"] in ("polling", "submitting"):
+                saved["status"] = "failed"
         raise ValueError("The provider rejected or cancelled this task. Previous versions are unchanged.") from None
     except Exception:
         if take["status"] == "polling":
@@ -210,29 +213,140 @@ async def video(root, state, name, args, ratio):
         if take["status"] == "submitting":
             raise ValueError("Submission status unknown. Check the provider; do not resubmit.") from None
         raise ValueError("Video preparation failed. Check provider key, input limits and reference transport.") from None
-    file = take_file(root, take["id"], write=True)
-    file.write_bytes(output.data)
-    return finish_take(root, state, take)
+    take_file(root, take["id"], write=True).write_bytes(output.data)
 
 
 def output_path(root, state, name, extensions):
     path = project_file(root, name, extensions, scope="adaptive", write=True)
     rel = path.relative_to(root / "adaptive")
-    if rel.parts[0] == "takes" or path.name == "preview.png":
-        raise ValueError("Take media is managed by the editor.")
+    if rel.parts[0] in {"takes", "novels", "plans"} or path.name == "preview.png":
+        raise ValueError("Take media and reference plans are managed by the editor.")
     if any(rel.is_relative_to(key) for key in state["locked"]):
         raise ValueError("Locked shot.")
     return path
 
 
+def image_entry(root, args):
+    entry = project_file(root, args["entry"], {".py", ".sh", ".cpp", ".svg"})
+    if not entry.is_relative_to(root / "adaptive"):
+        raise ValueError("Run only saved adaptive programs.")
+    return entry
+
+
+async def render_shot(root, request, ratio):
+    name, args, turn = request["name"], request["args"], request.get("turn")
+    remote = name in {"generate_video", "edit_video", "resume_video", "derive_camera_view"}
+    with ExitStack() as locks:
+        with project(root) as state:
+            check_turn(state, turn)
+            if remote:
+                refresh_assets(root, state)
+                take, caps, refs = prepare_video(root, state, name, args, ratio)
+            else:
+                target = output_path(root, state, args["path"], {".mp4"})
+                match = SHOT.fullmatch(args["path"])
+                if not match:
+                    raise ValueError("Use adaptive/scene_N/shots/I/video.mp4 or adaptive/previs/name.mp4. Final assembly: compose_video.")
+                _check_cut(root, target, "adaptive")
+                keys = group(root, state, match[1], [int(match[2])])
+                if name == "import_video":
+                    refresh_assets(root, state)
+                    asset = resolve(root, state, args["asset"])
+                    if asset["file"].suffix.lower() != ".mp4":
+                        raise ValueError("Import an MP4, or convert with local code.")
+                    take = new_take(keys, "Imported")
+                    take["asset"] = public_asset(asset)
+                else:
+                    take = new_take(keys, "Hybrid" if args.get("hybrid") else "Code")
+            # A multi-shot take owns every shot until the provider and verification finish.
+            for key in take["keys"] or ["camera"]:
+                locks.enter_context(resource_lock(root, key.replace("/", "-") + ".lock"))
+            previous = {key: state["selected"].get(key) for key in take["keys"]}
+
+        log = ""
+        if remote:
+            await video(root, turn, take, caps, refs)
+            if take["method"] == "Camera":
+                # Retain the transition even if local analysis fails. Retrying
+                # extraction by path must not submit another paid video.
+                with project(root) as state:
+                    saved = state["takes"][take["id"]]
+                    if saved["status"] != "polling":
+                        raise ValueError("This preview is no longer active.")
+                    saved["status"] = "ready"
+                    check_turn(state, turn)
+                source = take_file(root, take["id"])
+                try:
+                    return camera_view(root, source)
+                except Exception:
+                    raise ValueError(f"Transition saved to {source.relative_to(root)}. Retry locally with path "
+                                     "and seconds; do not submit again.") from None
+        elif name == "import_video":
+            shutil.copyfile(asset["file"], take_file(root, take["id"], write=True))
+        else:
+            output = take_file(root, take["id"], write=True)
+            shell = bash(root, args, output)
+            if shell["exitCode"]:
+                return shell
+            log = shell["text"]
+            (output.parent / "program.sh").write_text(args["command"], encoding="utf-8")
+        result = prepare_take(root, take)
+        result["text"] = log + result["text"]
+
+        with project(root) as state:
+            check_turn(state, turn)
+            check_group(root, state, take)
+            if remote and state["takes"][take["id"]]["status"] != "polling":
+                raise ValueError("This take is no longer active.")
+            if any(state["selected"].get(k) != v for k, v in previous.items()):
+                raise ValueError("Shot selection changed during rendering. The current cut was kept.")
+            state["takes"][take["id"]] = take
+            if take["status"] == "ready":
+                install(root, state, take, take["keys"])
+        return result
+
+
 async def execute(root, request, ratio):
     name, args = request["name"], request.get("args", {})
+    if name in {"plan_novel", "plan_narrative", "construct_camera_tree"}:
+        from .adaptive_planning import plan_text
+        with project(root) as state:
+            check_turn(state, request.get("turn"))
+        return await plan_text(root, name, args, request["turn"])
+    if name in {"generate_character_views", "generate_keyframe_candidates"}:
+        from .adaptive_images import generate_images
+        return await generate_images(root, request, ratio)
+    if name == "detect_shot_boundaries" or (name == "derive_camera_view" and "path" in args):
+        with project(root) as state:
+            check_turn(state, request.get("turn"))
+            source = project_file(root, args["path"], {".mp4"})
+        if name == "detect_shot_boundaries":
+            return {"text": json.dumps(boundaries(root, source, args.get("threshold", .3)))}
+        if "first_frame" in args:
+            raise ValueError("Use either an existing clip path or a first_frame, not both.")
+        return camera_view(root, source, args.get("seconds"))
+    if name == "bash" and ("path" not in args or args["path"].startswith("adaptive/previs/")):
+        with project(root) as state:
+            check_turn(state, request.get("turn"))
+            target = output_path(root, state, args["path"], {".mp4"}) if "path" in args else None
+        if target is None:
+            return bash(root, args)
+        key = hashlib.sha256(str(target).encode()).hexdigest()[:20]
+        with resource_lock(root, "previs-" + key + ".lock"):
+            if target.exists():
+                raise ValueError("Keep existing previews. Give this version a fresh name.")
+            shell = bash(root, args, target)
+            if shell["exitCode"]:
+                return shell
+            result = inspect(root, target)
+            result["text"] = shell["text"] + result["text"]
+            return result
+    if name in {"bash", "import_video", "generate_video", "edit_video", "resume_video", "derive_camera_view"}:
+        return await render_shot(root, request, ratio)
     with project(root) as state:
         if name == "adaptive_ui":
             return ui(root, state, args)
-        turn = state.get("turn")
-        if not turn or turn["id"] != request.get("turn"):
-            raise ValueError("Expired turn.")
+        check_turn(state, request.get("turn"))
         refresh_assets(root, state)
         if name == "list_assets":
             assets = [public_asset(a) for a in state["assets"].values() if not a["missing"]
@@ -242,8 +356,6 @@ async def execute(root, request, ratio):
         if name == "save_decision":
             state["decisions"].append(clean_text(args["note"]))
             return {"text": "Decision noted. No locks changed."}
-        if name in {"generate_video", "edit_video", "resume_video"}:
-            return await video(root, state, name, args, ratio)
         if name == "compose_video":
             return compose(root, state)
         if name in {"preview_render", "inspect_video"}:
@@ -262,48 +374,17 @@ async def execute(root, request, ratio):
                 guard(target, args["content"])
                 return save_text(target, args["content"])
             return await plan(name, args, root, "adaptive", guard)
-        if name in {"render_image", "render_code"}:
-            entry = project_file(root, args["entry"], {".py", ".sh", ".cpp", ".svg"})
-            if not entry.is_relative_to(root / "adaptive"):
-                raise ValueError("Run only saved adaptive programs.")
         if name in {"render_image", "generate_image"}:
             target = output_path(root, state, args["path"], {".png"})
             if target.exists():
                 raise ValueError("Choose a fresh filename to preserve the previous asset.")
             if name == "generate_image":
-                check_budget(state, "images")
                 clean_text(args["prompt"])
                 refs = media_references(root, state, args.get("references", []))
                 if any(r["type"] != "image" for r in refs):
                     raise ValueError("This tool accepts only still images.")
-                return await generate_image(root, {**args, "references": [r["path"] for r in refs]}, ratio, "adaptive",
-                                            lambda: spend(root, state, "images"))
-            render_image(root, entry, target)
+                return await generate_image(root, {**args, "references": [r["path"] for r in refs]}, ratio, "adaptive")
+            render_image(root, image_entry(root, args), target)
             cache_thumbnail(target)
             return preview(target)
-        if name in {"render_code", "import_video"}:
-            target = output_path(root, state, args["path"], {".mp4"})
-            if name == "render_code" and target.is_relative_to(root / "adaptive/previs"):
-                if target.exists():
-                    raise ValueError("Keep existing previews. Give this version a fresh name.")
-                render(root, entry, target)
-                return inspect(root, target)
-            match = SHOT.fullmatch(args["path"])
-            if not match:
-                raise ValueError("Use adaptive/scene_N/shots/I/video.mp4 or adaptive/previs/name.mp4. Final assembly: compose_video.")
-            _check_cut(root, target, "adaptive")
-            keys = group(root, state, match[1], [int(match[2])])
-            take = new_take(state, keys, "Imported" if name == "import_video" else "Hybrid" if args.get("hybrid") else "Code")
-            output = take_file(root, take["id"], write=True)
-            if name == "render_code":
-                take["entry"] = args["entry"]
-                shutil.copyfile(entry, output.parent / ("program" + entry.suffix))
-                render(root, entry, output)
-            else:
-                asset = resolve(root, state, args["asset"])
-                if asset["file"].suffix.lower() != ".mp4":
-                    raise ValueError("Import an MP4, or convert with local code.")
-                take["asset"] = public_asset(asset)
-                shutil.copyfile(asset["file"], output)
-            return finish_take(root, state, take)
     raise ValueError("Unknown adaptive operation.")

@@ -31,30 +31,37 @@ def write_json(path, data):
 
 
 @contextmanager
-def project(root):
-    # Worker, editor and asset picker are separate processes. Never race a user lock.
+def resource_lock(root, name, *, wait=0):
+    """Advisory locks are released by the OS even when a worker is killed."""
     folder = root / ".adaptive"
-    if folder.resolve() != folder or (folder / "lock").is_symlink() or (folder / "index.json").is_symlink():
+    path = folder / name
+    if path.parent != folder or folder.resolve() != folder or path.is_symlink() or (folder / "index.json").is_symlink():
         raise ValueError("Invalid project metadata directory.")
     folder.mkdir(mode=0o700, exist_ok=True)
-    with (folder / "lock").open("a+b") as handle:
-        if os.name == "nt":
-            import msvcrt
-            handle.seek(0)
-            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            # A project open can trigger an upload refresh and a snapshot together.
-            deadline = time.monotonic() + 2
-            while True:
-                try:
+    with path.open("a+b") as handle:
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
                     fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    if time.monotonic() >= deadline:
-                        raise ValueError("Project busy. Retry when the current tool finishes.") from None
-                    time.sleep(.025)
-        path = folder / "index.json"
+                break
+            except (BlockingIOError, PermissionError):
+                if time.monotonic() >= deadline:
+                    raise ValueError("Project busy. This operation is already running.") from None
+                time.sleep(.025)
+        yield
+
+
+@contextmanager
+def project(root):
+    # Worker, editor and asset picker are separate processes. Never race a user lock.
+    with resource_lock(root, "lock", wait=2):
+        path = root / ".adaptive" / "index.json"
         state = json.loads(path.read_text(encoding="utf8")) if path.is_file() else {
             "assets": {}, "takes": {}, "selected": {}, "locked": [], "mentions": [], "decisions": [],
         }
@@ -75,7 +82,7 @@ def refresh_assets(root, state):
     for i, take in enumerate(state["takes"].values(), 1):
         base = "adaptive/takes/" + take["id"] + "/"
         if take["status"] in {"review", "dismissed", "ready"}:
-            originals[base + "source.mp4"] = f"Take {i} · Original"
+            originals[base + "source.mp4"] = "Camera transition" if take["method"] == "Camera" else f"Take {i} · Original"
         for key, part in take.get("segments", {}).items():
             scene, _, shot = key.split("/")
             title = f"Scene {int(scene[6:])+1} · Shot {int(shot)+1} · Take {i}"

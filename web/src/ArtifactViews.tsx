@@ -27,10 +27,8 @@ export function ProjectArtifactsPanel({open, artifacts, generating, onClose, exp
   const [preview, setPreview] = useState<Artifact>();
   const allFiles = useMemo(() => artifacts.filter((a) => a.name.toLowerCase() !== 'render_status.json')
     .sort((a, b) => a.path.localeCompare(b.path, undefined, {numeric: true})), [artifacts]);
-  // Reuse a regular plan as a starting point, but never interleave two cuts of the same scene.
   const files = useMemo(() => {
-    const own = allFiles.filter(f => f.path.startsWith(adaptive ? 'adaptive/' : 'experimental/'));
-    if (experimental && own.some(f => isStoryboardArtifact(f) || narrativeLabel(f) || f.name === 'characters.json')) return own;
+    if (experimental) return allFiles.filter(f => f.path.startsWith(adaptive ? 'adaptive/' : 'experimental/') || f.path.startsWith('uploads/'));
     return allFiles.filter(f => !/^(adaptive|experimental)\//.test(f.path));
   }, [allFiles, experimental, adaptive]);
   const boards = files.filter(isStoryboardArtifact);
@@ -133,8 +131,8 @@ function StoryLibrary({files, experimental}: {files: Artifact[]; experimental?: 
   const rank = (name: string) => ({
     Story: 0, Screenplay: 1, Synopsis: 2, Novel: 3,
     'Code to Video screenplay': experimental ? -2 : 4, 'Code to Video story': experimental ? -1 : 5,
-    'First draft': 6, 'Revision notes': 7,
-  }[name] ?? 8);
+    'First draft': 6, 'Revision notes': 7, 'Novel outline': 8, 'Novel synopsis': 9,
+  }[name] ?? 10);
   const narrative = files.flatMap(file => {
     const label = narrativeLabel(file); return label ? [{file, label}] : [];
   }).sort((a,b) => rank(a.label) - rank(b.label));

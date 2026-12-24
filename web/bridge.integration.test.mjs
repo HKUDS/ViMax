@@ -29,7 +29,11 @@ beforeAll(async () => {
   await mkdir(path.join(root, '.vimax/logs'), {recursive: true});
   for (const id of ['alpha', 'beta']) await mkdir(path.join(root, '.working_dir', id), {recursive: true});
   await writeFile(path.join(root, '.working_dir/beta/clip.mp4'), Buffer.alloc(1024 * 1024, 7));
-  await writeFile(path.join(root, '.vimax/sessions.json'), JSON.stringify({sessions: {beta: {session_id: 'beta'}}}));
+  await writeFile(path.join(root, '.vimax/sessions.json'), JSON.stringify({sessions: {
+    alpha: {session_id: 'alpha', creation_mode: 'chat'}, beta: {session_id: 'beta'},
+    adaptive: {session_id: 'adaptive', creation_mode: 'adaptive'},
+    code: {session_id: 'code', creation_mode: 'experimental'},
+  }}));
   server = spawn(process.execPath, [path.join(here, 'server.mjs')], {env: {
     ...process.env, VIMAX_WORKSPACE_ROOT: root, VIMAX_WEB_PORT: '0', VIMAX_WEB_HOST: '127.0.0.1',
     VIMAX_AGENT_COMMAND: process.execPath, VIMAX_AGENT_ARGS: '', VIMAX_AGENT_ENTRY: path.join(here, 'test/controlled-agent.mjs'),
@@ -45,6 +49,19 @@ afterAll(async () => {
     await exited;
   }
   if (root) await rm(root, {recursive: true, force: true});
+});
+
+it('blocks reopening projects or using editing tools in another mode', async () => {
+  const request = (route, body) => fetch(base + '/api/' + route, {
+    method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body),
+  });
+  for (const sessionId of ['adaptive', 'code']) {
+    expect((await request('agent/start', {sessionId, mode: 'chat'})).status).toBe(409);
+    expect((await shotAction({sessionId, shot: 'script2video/shots/0', action: 'image'})).status).toBe(409);
+  }
+  for (const sessionId of ['alpha', 'beta', 'code']) {
+    expect((await request('adaptive', {sessionId, action: 'state'})).status).toBe(409);
+  }
 });
 
 it('keeps a live turn across reconnect, project inspection and interrupted media requests', async () => {

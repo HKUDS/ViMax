@@ -43,6 +43,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## 动态
 
+- **2026-12-25** [**Adaptive Mode**](web/README.md#adaptive-mode) 现在可以按需调用 ViMax 的故事规划、机位设计和关键帧筛选工具，并行渲染相互独立的镜头。[Web UI](#web-ui) 中的三种模式各自保留项目和会话，点击对话左侧的时间线即可跳回任意一轮。
 - **2026-12-24** **ViMax 1.5.0** 推出 [**Adaptive Mode**](web/README.md#adaptive-mode)，成为 Web UI 新项目的默认创作模式。通用 Coding Agent 根据创作意图、视觉质量与预算，自主组合代码渲染、图像生成和视频扩散。支持 `@` 素材引用、多镜头联合生成，以及逐镜锁定与局部修改。
 - **2026-12-23** **Web UI** 在项目文件超过 400 个时仍可编辑和重新生成分镜。（[PR #101](https://github.com/HKUDS/ViMax/pull/101)）
 - **2026-12-22** **Script2Video** 优先生成其他机位依赖的关键帧。（[PR #108](https://github.com/HKUDS/ViMax/pull/108)）
@@ -50,7 +51,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 - **2026-12-18** **ViMax 1.4.1** 在 **Code to Video** 生成首张图片或首段视频后锁定项目画幅，避免后续镜头混用横屏和竖屏。（[PR #104](https://github.com/HKUDS/ViMax/pull/104)）
 - **2026-12-17** **ViMax 1.4.0** 在 Web UI 中新增 [**Code to Video**](web/README.md#code-to-video) 模式。Pi 可以自行设计分镜，也可以修改已有分镜，再编写代码在本地逐镜渲染并合成影片，无需调用视频生成模型。
 - **2026-12-16** 提升渲染稳定性，修复机位依赖导致的死锁问题，并加强项目恢复时的机位树完整性校验。（[PR #100](https://github.com/HKUDS/ViMax/pull/100)）
-- **2026-12-15** 🎬 Web UI 聊天区顶部新增模式切换，默认选中 **Chat to Video**。
+- **2026-12-15** 🎬 Web UI 聊天区顶部新增模式切换。
 - **2026-12-14** 🛠️ 提升渲染稳定性，避免下载中断导致关键帧和视频片段残缺。（[PR #99](https://github.com/HKUDS/ViMax/pull/99)）
 - **2026-12-11** 🚀 **ViMax 1.3.0：** 在聊天中切换模型和画幅，随时补充指令；对话时可在侧栏查看剧本与分镜，修改单个镜头的提示词，只重新生成该镜头的关键帧或视频。新增脚本化 CLI、可选的 Bash 工具与提示词技能，并接入 Nano Banana 3、HappyWan 和 MiniMax M4。
 - **2026-12-06** 🎬 新增 **MiniMax H3 Max** 视频模型，支持文生视频和图生视频，可指定首尾关键帧。
@@ -93,14 +94,14 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 ## Web UI
 
 <div align="center">
-  <img src="assets/vimax-workspace-storyboard.png" width="100%" alt="深色模式下的 ViMax：左侧为项目列表，中间是聊天输入栏，右侧已展开分镜面板">
+  <img src="assets/vimax-workspace-storyboard.png" width="100%" alt="ViMax 的 Adaptive Mode 工作区：左侧为项目列表，中间是创作输入框，右侧为分镜面板">
 </div>
 
 在浏览器中与 ViMax 对话，查看项目产物、逐镜预览分镜并跟踪渲染进度。
 
-新项目默认使用 [Adaptive Mode](web/README.md#adaptive-mode)。用 `@` 指定参考素材，设置本轮生图和视频调用上限，Pi 可以自主选择代码渲染、复用素材或调用生成模型。在 Storyboard 中可以预览不同版本，锁定满意的镜头。
+新项目默认使用 [Adaptive Mode](web/README.md#adaptive-mode)。用 `@` 指定参考素材，Pi 可以自主选择代码渲染、复用素材，或调用付费模型生成图片和视频。在 Storyboard 中可以预览不同版本，锁定满意的镜头。
 
-选择 **Chat to Video** 使用原有 ViMax 流程，或切换到 [Code to Video](web/README.md#code-to-video)，不调用视频生成模型，在本地编写代码渲染成片。
+选择 **Classic Mode** 使用原有 ViMax 流程，或切换到 [Code to Video](web/README.md#code-to-video)，不调用视频生成模型，在本地编写代码渲染成片。
 
 <a name="quick-start"></a>
 
@@ -136,7 +137,7 @@ image_selection:
 <details>
 <summary>使用终端或浏览器界面</summary>
 
-两种界面共用项目配置和会话。Adaptive 和 Code to Video 需要 Node.js 22.19 或更高版本，Chat to Video 需要 Node.js 18 或更高版本。每个工作区、每个 ViMax 版本只需安装一次界面依赖。
+两种界面共用项目配置和会话。Adaptive 和 Code to Video 需要 Node.js 22.19 或更高版本，Classic Mode 需要 Node.js 18 或更高版本。每个工作区、每个 ViMax 版本只需安装一次界面依赖。
 
 **终端**
 

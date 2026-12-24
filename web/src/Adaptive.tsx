@@ -1,5 +1,5 @@
 import {createContext, useContext, useEffect, useRef, useState, type KeyboardEvent, type RefObject} from 'react';
-import {AudioLines, Clapperboard, Film, Image, Lock, LockOpen, Pencil, Gauge, X} from 'lucide-react';
+import {AudioLines, Clapperboard, Film, FolderKey, Image, Lock, LockOpen, Pencil, X} from 'lucide-react';
 import {request} from './api';
 import type {Artifact} from './types';
 
@@ -13,12 +13,11 @@ type Take = {
 };
 type Catalog = {
   assets: Asset[]; takes: Take[]; locked: string[]; selected: Record<string, string>; stale: boolean;
-  limits: {images: number; videos: number};
   caps: {verified: boolean; reason?: string; roles?: Record<string, string[]>; edit?: boolean;
     frames?: string[]; max_counts?: Record<string, number>; max_mb?: Record<string, number>};
   mentions: {assets: Picked[]}[];
 };
-const empty = {images: 0, videos: 0, share: false, mentions: [] as Picked[]};
+const empty = {share: false, mentions: [] as Picked[]};
 const roles = {
   image: ['identity', 'location', 'prop', 'vehicle', 'style', 'wardrobe', 'appearance', 'first_frame', 'last_frame'],
   video: ['motion', 'camera', 'timing', 'previs', 'source'],
@@ -31,13 +30,19 @@ export function useAdaptive(id: string, active: boolean, artifacts: Artifact[], 
   refresh: (id: string) => Promise<void>, error: (message: string) => void, revise: (text: string) => void) {
   const [catalog, setCatalog] = useState<Catalog>();
   const [policy, setPolicy] = useState(empty);
+  const draftMentions = useRef(new Map<string, Picked[]>());
+  function changePolicy(next: typeof empty) {
+    if (next.mentions.length) draftMentions.current.set(id, next.mentions);
+    else draftMentions.current.delete(id);
+    setPolicy(next);
+  }
   const [saving, setSaving] = useState(false);
   const seq = useRef(0);
   function query(action: string, args = {}) {
     return request<Catalog>('/api/adaptive', {method: 'POST', body: JSON.stringify({sessionId: id, action, ...args})});
   }
   useEffect(() => {
-    setPolicy(empty);
+    setPolicy({...empty, mentions: active ? draftMentions.current.get(id) ?? [] : []});
     setCatalog(undefined);
     setSaving(false);
     return () => { seq.current++; };
@@ -69,7 +74,7 @@ export function useAdaptive(id: string, active: boolean, artifacts: Artifact[], 
   }
   const missing = policy.mentions.find(p => !catalog?.assets.some(a => same(p, a)));
   const caps = catalog?.caps;
-  const conflict = policy.videos > 0 && policy.mentions.find(p => {
+  const conflict = policy.mentions.find(p => {
     if (!caps?.verified || p.role === 'auto') return false;
     if (p.role === 'source') return !caps.edit;
     if (p.role.endsWith('_frame')) return !caps.frames?.includes(p.role);
@@ -78,7 +83,7 @@ export function useAdaptive(id: string, active: boolean, artifacts: Artifact[], 
   });
   const warning = missing ? missing.name + ' changed or is missing. Select it again.' :
     conflict ? conflict.name + ': incompatible video reference. Use local composition or another model.' : '';
-  return {id, catalog, policy, setPolicy, warning, missing, reset: () => setPolicy(empty), apply, busy: busy || saving, revise, saving};
+  return {id, catalog, policy, setPolicy: changePolicy, warning, missing, reset: () => changePolicy(empty), apply, busy: busy || saving, revise, saving};
 }
 type Editor = ReturnType<typeof useAdaptive>;
 export const AdaptiveEditor = createContext<Editor | undefined>(undefined);
@@ -154,7 +159,7 @@ export function usePicker(editor: Editor, enabled: boolean, draft: string, setDr
   return {key, menu, tags, compose, caret: (pos: number) => { setCaret(pos); select(0); }};
 }
 
-export function MediaBudget({editor}: {editor: Editor}) {
+export function ReferenceAccess({editor}: {editor: Editor}) {
   const {policy, catalog, setPolicy} = editor;
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -164,18 +169,12 @@ export function MediaBudget({editor}: {editor: Editor}) {
     return () => document.removeEventListener('pointerdown', close);
   }, []);
   return <div ref={ref} onKeyDown={e => { if (e.key === 'Escape') setOpen(false); }}>
-    <button className="media-budget" type="button" title="Paid media limits for this turn" aria-expanded={open}
-      onClick={() => setOpen(!open)}><Gauge size={15}/><span>{policy.images + policy.videos ? policy.images + ' images · ' + policy.videos + ' videos' : 'Media limits'}</span></button>
-    {open && <div className="budget-menu">
-      <strong>Paid calls this turn</strong>
-      {(['images', 'videos'] as const).map(kind => <label key={kind}>{kind}
-        <input type="number" min={0} max={catalog?.limits[kind] ?? (kind === 'images' ? 4 : 2)} value={policy[kind]}
-          disabled={kind === 'videos' && catalog?.caps.verified === false}
-          onChange={e => setPolicy({...policy, [kind]: Math.max(0, Math.min(+e.target.max, Math.floor(+e.target.value)))})}/>
-      </label>)}
-      {catalog?.caps.reason && <small>{catalog.caps.reason}</small>}
+    <button className="reference-access" type="button" title="Project reference access" aria-label="Project reference access"
+      aria-expanded={open} data-sharing={policy.share} onClick={() => setOpen(!open)}><FolderKey size={16}/></button>
+    {open && <div className="reference-menu">
       <label><input type="checkbox" checked={policy.share} onChange={e => setPolicy({...policy, share: e.target.checked})}/>Allow agent-selected project references</label>
-      {!policy.share && <small>Only tagged references may be sent to media providers.</small>}
+      <small>{policy.share ? 'The agent may send project references to media providers this turn.' : 'Only tagged references may be sent to media providers.'}</small>
+      {catalog?.caps.reason && <small>{catalog.caps.reason}</small>}
     </div>}
   </div>;
 }

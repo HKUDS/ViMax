@@ -14,9 +14,34 @@ const IMAGE_EXTENSIONS = new Set(frameFormats.renderedMedia.image);
 const VIDEO_EXTENSIONS = new Set(frameFormats.renderedMedia.video);
 const TEXT_EXTENSIONS = new Set(['.txt', '.md', '.json', '.cpp', '.py', '.sh', '.glsl', '.h', '.svg']);
 
+// Pi waits for each batch. Reserve its outputs before queuing so a later job
+// in the same batch cannot silently replace (or charge for) an earlier shot.
+export function createShotQueue(limit = Number(process.env.VIMAX_ADAPTIVE_RENDER_CONCURRENCY ?? 2)) {
+  const capacity = Number.isSafeInteger(limit) ? Math.max(1, Math.min(4, limit)) : 2;
+  const claimed = new Set();
+  const waiting = [];
+  let running = 0;
+  return {
+    nextBatch() { claimed.clear(); },
+    async run(outputs, signal, task) {
+      if (outputs.some(output => claimed.has(output))) throw new Error('Overlapping shots. Review the first result before a retake.');
+      for (const output of outputs) claimed.add(output);
+      if (running < capacity) running++;
+      else await new Promise(resolve => waiting.push(resolve));
+      try {
+        signal?.throwIfAborted();
+        return await task();
+      } finally {
+        if (waiting.length) waiting.shift()();
+        else running--;
+      }
+    },
+  };
+}
+
 // Keep active slots separately from the bounded chat replay, which coalesces progress messages.
 export function nextGenerating(current, event, sessionId) {
-  // Pi runs project tools sequentially. Only the active shot slot needs a spinner.
+  if (Array.isArray(event.generating)) return event.generating;
   if (event.type === 'tool_start' && /^(adaptive|experimental)\/scene_\d+\/shots\/\d+\/(first_frame\.png|video\.mp4)$/.test(event.tool?.output)) {
     return [event.tool.output];
   }
@@ -50,7 +75,7 @@ export async function readSessionState(repoRoot) {
     const payload = JSON.parse(await readFile(path.join(repoRoot, '.vimax', 'sessions.json'), 'utf8'));
     const records = Object.values(payload.sessions ?? {})
       .filter((record) => record && typeof record === 'object')
-      .map(sanitizeSession);
+      .map(record => sanitizeSession(repoRoot, record));
     records.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
     return {
       activeSessionId: String(payload.active_session_id ?? ''),
@@ -242,6 +267,8 @@ export async function readSessionArtifacts(repoRoot, sessionId) {
       if (workflow && kind !== 'document') ratioLocked = true;
       // Keep previews and the descriptions needed to edit or regenerate their shots together.
       const libraryFile = workflow && (
+        /^adaptive\/plans\/[a-f0-9]+\/(outline\.md|cast\.json|scene_\d+\.json)$/.test(relativePath) ||
+        /^adaptive\/novels\/[a-f0-9]+\/(outline\.md|cast\.json|synopsis\.txt|event_\d+\.json)$/.test(relativePath) ||
         /^(adaptive|experimental)\/(script\.(md|txt|json)|draft_script\.json|revision_notes\.md|story\.(md|txt)|final_video\.mp4|scene_\d+\/shots\/\d+\/preview\.png)$/.test(relativePath) ||
         /^(idea2video\/(story\.txt|script\.json)|script2video\/script\.txt|novel2video\/(novel\/novel(?:_compressed)?\.txt|events\/event_\d+\.json|scenes\/event_\d+\/scene_\d+\.json))$/.test(relativePath) ||
         /^(storyboard|camera_tree|characters|novel_characters_after_event_\d+|(?:first|last)_frame_selector_output)\.json$/.test(entry.name)
@@ -364,10 +391,26 @@ async function removeSessionLogRecords(repoRoot, sessionId) {
   }
 }
 
-function sanitizeSession(record) {
+function creationMode(repoRoot, record) {
+  if (['chat', 'adaptive', 'experimental'].includes(record.creation_mode)) return record.creation_mode;
+  // Older sessions predate creation_mode. Empty native workflow folders exist in every project.
+  if (record.summary === 'Experimental' || record.summary === 'Code to Video') return 'experimental';
+  if (record.summary === 'Adaptive Mode') return 'adaptive';
+  if (typeof record.session_id === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,95}$/.test(record.session_id)) {
+    const dir = resolveSessionRoot(repoRoot, record.session_id);
+    const present = file => existsSync(path.join(dir, file));
+    if (present('adaptive') || present('experimental')) {
+      if (['idea2video/story.txt', 'idea2video/script.json', 'script2video/script.txt', 'novel2video/novel'].some(present)) return 'chat';
+      return present('adaptive') ? 'adaptive' : 'experimental';
+    }
+  }
+  return 'chat';
+}
+
+function sanitizeSession(repoRoot, record) {
   return {
     sessionId: String(record.session_id ?? ''),
-    ...(['adaptive', 'experimental'].includes(record.creation_mode) ? {creationMode: record.creation_mode} : {}),
+    creationMode: creationMode(repoRoot, record),
     projectName: String(record.project_name ?? ''),
     aspectRatio: String(record.aspect_ratio ?? '16:9'),
     workingDir: String(record.working_dir ?? ''),

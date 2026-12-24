@@ -167,7 +167,7 @@ async def plan(name, args, root, scope="experimental", before_save=None):
     return save_text(target, text)
 
 
-async def generate_image(root, args, ratio, scope="experimental", before_submit=None):
+async def generate_image(root, args, ratio, scope="experimental"):
     from .vimax_adapters import _build_image_generator
 
     target = project_file(root, args["path"], {".png"}, write=True, scope=scope)
@@ -176,10 +176,8 @@ async def generate_image(root, args, ratio, scope="experimental", before_submit=
         raise ValueError("Use up to eight reference images totaling at most 32 MB.")
     generator = _build_image_generator()
     generate = generator.generate_single_image
-    if before_submit:
-        before_submit()
-        if hasattr(generate, "__wrapped__"):
-            generate = generate.__wrapped__.__get__(generator)
+    if scope == "adaptive" and hasattr(generate, "__wrapped__"):
+        generate = generate.__wrapped__.__get__(generator)
     result = await generate(prompt=args["prompt"],
         reference_image_paths=[str(p) for p in references], aspect_ratio=ratio,
         enforce_landscape=ratio == "16:9", allow_portrait=ratio != "16:9")
@@ -228,6 +226,15 @@ async def dispatch(index, request):
     if name == "read_file":
         path = project_file(root, args["path"], TEXT)
         with path.open(encoding="utf-8") as stream:
+            if request.get("mode") == "adaptive":
+                offset = args.get("offset", 0)
+                if type(offset) is not int or not 0 <= offset <= 32_000_000:
+                    raise ValueError("Invalid character offset.")
+                while offset > 0:
+                    part = stream.read(min(offset, 32_000))
+                    if not part:
+                        break
+                    offset -= len(part)
             return {"text": stream.read(32_000)}
     if name == "write_file":
         path = project_file(root, args["path"], TEXT, write=True)
@@ -238,22 +245,27 @@ async def dispatch(index, request):
         return await generate_image(root, args, record.get("aspect_ratio", "16:9"))
     if name in {"generate_script", "design_characters", "generate_storyboard"}:
         return await plan(name, args, root)
-    if name in {"render_image", "render_code", "preview_render"}:
-        from .experimental_render import preview_video, render, render_image
+    if name in {"render_image", "bash", "preview_render"}:
+        from .experimental_render import bash, preview_video, render_image
 
-        if name != "preview_render":
-            sources = {".py", ".cpp", ".sh"}
-            entry = project_file(root, args["entry"], sources | {".svg"} if name == "render_image" else sources)
+        if name == "render_image":
+            entry = project_file(root, args["entry"], {".py", ".cpp", ".sh", ".svg"})
             if not entry.is_relative_to(root / "experimental"):
                 raise ValueError("Only experimental source files can be executed.")
-            if name == "render_image":
-                target = project_file(root, args["path"], {".png"}, write=True)
-                render_image(root, entry, target)
-                cache_thumbnail(target)
-                return preview(target)
+            target = project_file(root, args["path"], {".png"}, write=True)
+            render_image(root, entry, target)
+            cache_thumbnail(target)
+            return preview(target)
+        log = ""
+        if name == "bash":
+            if "path" not in args:
+                return bash(root, args)
             target = project_file(root, args["path"], {".mp4"}, write=True)
             _check_cut(root, target)
-            summary, frames = render(root, entry, target)
+            result = bash(root, args, target)
+            if result["exitCode"]:
+                return result
+            log, summary, frames = result["text"], result["summary"], result["frames"]
             cache_thumbnail(target, frames)
             poster = target.with_name("preview.png")
             if target.name == "video.mp4" and poster.is_file() and poster.resolve() == poster:
@@ -262,7 +274,7 @@ async def dispatch(index, request):
                 index.update_stage(sid, "rendered", "Code to Video")
         else:
             summary, frames = preview_video(root, project_file(root, args["path"], {".mp4"}))
-        return {"text": f"Verified {args['path']}: {summary}. Three samples in time order.",
+        return {"text": log + f"Verified {args['path']}: {summary}. Three samples in time order.",
                 "image": "data:image/jpeg;base64," + base64.b64encode(frames).decode()}
     raise ValueError("Unknown experimental operation.")
 

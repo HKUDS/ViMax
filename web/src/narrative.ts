@@ -7,6 +7,13 @@ export function narrativeLabel(file: Artifact) {
   if (/^experimental\/script\.(md|json|txt)$/.test(path)) return 'Code to Video screenplay';
   if (/^adaptive\/script\.(md|json|txt)$/.test(path)) return 'Screenplay';
   if (/^adaptive\/story\.(md|txt)$/.test(path)) return 'Story';
+  if (/^adaptive\/plans\/[a-f0-9]+\/outline\.md$/.test(path)) return 'Narrative draft';
+  const planScene = path.match(/^adaptive\/plans\/[a-f0-9]+\/scene_(\d+)\.json$/);
+  if (planScene) return 'Draft · Scene ' + planScene[1];
+  if (/^adaptive\/novels\/[a-f0-9]+\/outline\.md$/.test(path)) return 'Novel outline';
+  if (/^adaptive\/novels\/[a-f0-9]+\/synopsis\.txt$/.test(path)) return 'Novel synopsis';
+  const draft = path.match(/^adaptive\/novels\/[a-f0-9]+\/event_(\d+)\.json$/);
+  if (draft) return 'Novel draft · Event ' + draft[1];
   if (/^(adaptive|experimental)\/(?:draft_script|script_draft)\.(md|json|txt)$/.test(path)) return 'First draft';
   if (/^(adaptive|experimental)\/revision_notes\.(md|txt)$/.test(path)) return 'Revision notes';
   if (/^experimental\/story\.(md|txt)$/.test(path)) return 'Code to Video story';

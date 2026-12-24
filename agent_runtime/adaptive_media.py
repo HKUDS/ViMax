@@ -2,11 +2,13 @@
 import base64
 import math
 import os
+import re
+from itertools import count
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .adaptive_store import group, install, shot_keys, take_file, uid
-from .experimental import _check_cut, cache_thumbnail, project_file
+from .experimental import _check_cut, cache_thumbnail, preview, project_file
 from .experimental_render import _run, _sandbox, preview_video, probe_video
 
 
@@ -15,6 +17,62 @@ def inspect(root, path):
     cache_thumbnail(path, frames)
     return {"text": f"{path.relative_to(root)}: {summary}. Samples in time order.",
             "image": "data:image/jpeg;base64," + base64.b64encode(frames).decode()}
+
+
+def boundaries(root, path, threshold=.3):
+    """Measure the decoded clip, not the planned shot durations. Never install cuts."""
+    if type(threshold) not in (float, int) or not .01 <= threshold <= 1:
+        raise ValueError("Use a scene change threshold from 0.01 to 1.")
+    _, duration, _ = probe_video(root, path)
+    data = _run(_sandbox(root, path, writable=False) + [
+        "ffmpeg", "-v", "error", "-threads", "2", "-filter_threads", "2",
+        "-i", "/out/video.mp4", "-an", "-vf",
+        f"setpts=PTS-STARTPTS,scale=320:-2,format=rgb24,select='gt(scene,{threshold})',"
+        "metadata=mode=print:key=lavfi.scene_score:file=-", "-f", "null", "-",
+    ], 120)
+    times = [float(t) for t in re.findall(rb"pts_time:([\d.eE+-]+)", data)]
+    cuts = [t for t in times if 0 < t < duration]
+    return {"duration": duration, "suggested_cuts": cuts[:256], "truncated": len(cuts) > 256}
+
+
+def save_reference(draft, target):
+    """Publish a complete still under a readable name without clobbering a prior version."""
+    for n in count(1):
+        path = target if n == 1 else target.with_stem(f"{target.stem}-{n}")
+        try:
+            os.link(draft, path)
+        except FileExistsError:
+            continue
+        return path
+
+
+def camera_view(root, path, seconds=None):
+    """Extract a reference in isolation; a transition without a cut uses its last frame."""
+    if seconds is None:
+        cuts = boundaries(root, path)["suggested_cuts"]
+        if cuts:
+            seconds = cuts[0]
+        else:
+            _, duration, fps = probe_video(root, path)
+            seconds = max(0, duration - 1 / fps) if fps > 0 else 0
+    else:
+        _, duration, _ = probe_video(root, path)
+        if type(seconds) not in (float, int) or not 0 <= seconds < duration:
+            raise ValueError("Choose a time in seconds inside the source clip.")
+    target = project_file(root, "adaptive/previs/camera-view.png", {".png"}, scope="adaptive", write=True)
+    with TemporaryDirectory(dir=target.parent, prefix=".extract-") as temp:
+        frame = Path(temp) / "image.png"
+        frame.touch()
+        _run(_sandbox(root, frame, writable=True) + [
+            "ffmpeg", "-v", "error", "-threads", "2", "-y", "-ss", f"{seconds:.6f}",
+            "-i", "/project/" + path.relative_to(root).as_posix(), "-frames:v", "1",
+            "-threads", "2", "/out/image.png",
+        ], 60)
+        result = preview(frame)
+        target = save_reference(frame, target)
+    cache_thumbnail(target)
+    result["text"] = f"{target.relative_to(root)} from {path.relative_to(root)} at {seconds:.3f}s. No shots changed."
+    return result
 
 
 def encode(root, path, args):
@@ -46,7 +104,8 @@ def segment(root, take, index, start, end, *, whole=False):
     return dict(file=clip.name, start=start, end=end, duration=duration)
 
 
-def finish_take(root, state, take):
+def prepare_take(root, take):
+    """Probe and segment private take files before committing to the shared cut."""
     source = take_file(root, take["id"])
     result = inspect(root, source)
     _, duration, _ = probe_video(root, source)
@@ -55,7 +114,6 @@ def finish_take(root, state, take):
     if len(keys) == 1:
         take["segments"] = {keys[0]: segment(root, take, 0, 0, duration, whole=True)}
         take["status"] = "ready"
-        install(root, state, take, keys)
     else:
         take["status"] = "review"
         result["text"] += " Original saved. Awaiting visual review of shot count, order and actual cuts in Storyboard. Not selected."

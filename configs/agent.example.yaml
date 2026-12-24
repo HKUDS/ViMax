@@ -3,7 +3,7 @@
 
 llm:
   model_provider: openai
-  model: openai/gpt-4o
+  model: openai/gpt-6.3-astra
   max_completion_tokens: 16384
   base_url: https://openrouter.ai/api/v1
   api_key: ''

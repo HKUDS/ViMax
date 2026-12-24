@@ -2,16 +2,39 @@ import {mkdtemp, mkdir, readFile, stat, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {afterEach, describe, expect, it} from 'vitest';
-import {deleteSession, listSessionArtifacts, nextGenerating, readSessionArtifacts, readSessionHistory, readSessionState, resolveArtifactPath, storeWorkspaceUpload} from './server-lib.mjs';
+import {createShotQueue, deleteSession, listSessionArtifacts, nextGenerating, readSessionArtifacts, readSessionHistory, readSessionState, resolveArtifactPath, storeWorkspaceUpload} from './server-lib.mjs';
 
 const roots = [];
 
+it('bounds shot concurrency, blocks overlaps, skips cancelled jobs and releases slots on failure', async () => {
+  const queue = createShotQueue(2);
+  const started = [];
+  let resolveFirst, rejectSecond;
+  const first = queue.run(['a', 'b'], null, () => new Promise(resolve => {started.push(1); resolveFirst = resolve;}));
+  const second = queue.run(['c'], null, () => new Promise((_, reject) => {started.push(2); rejectSecond = reject;}));
+  const stop = new AbortController();
+  const third = queue.run(['d'], stop.signal, () => started.push(3));
+  const fourth = queue.run(['e'], null, () => started.push(4));
+  await expect(queue.run(['b'], null, () => started.push(5))).rejects.toThrow('Overlapping');
+  expect(started).toEqual([1, 2]);
+  stop.abort();
+  rejectSecond(new Error('failed'));
+  await expect(second).rejects.toThrow('failed');
+  await expect(third).rejects.toThrow();
+  await fourth;
+  expect(started).toEqual([1, 2, 4]);
+  resolveFirst();
+  await first;
+  queue.nextBatch();
+  await expect(queue.run(['a'], null, () => 'retake')).resolves.toBe('retake');
+});
+
 it('marks only Pi shot outputs as in progress, including code-only shots', () => {
   const output = 'experimental/scene_1/shots/3/video.mp4';
-  const start = path => nextGenerating([], {type: 'tool_start', tool: {name: 'render_code', output: path}}, 'p');
+  const start = path => nextGenerating([], {type: 'tool_start', tool: {name: 'bash', output: path}}, 'p');
   expect(start(output)).toEqual([output]);
   expect(start('experimental/final_video.mp4')).toEqual([]);
-  expect(nextGenerating([output], {type: 'tool_result', tool_result: {name: 'render_code', ok: false}}, 'p')).toEqual([]);
+  expect(nextGenerating([output], {type: 'tool_result', tool_result: {name: 'bash', ok: false}}, 'p')).toEqual([]);
 });
 
 it('tracks concurrent generation by workflow, scene, shot and media type', () => {
@@ -96,7 +119,25 @@ describe('web bridge state', () => {
     const root = await fixture();
     const state = await readSessionState(root);
     expect(state.activeSessionId).toBe('session-1');
-    expect(state.sessions[0]).toMatchObject({sessionId: 'session-1', projectName: 'Ocean campaign', stage: 'rendering'});
+    expect(state.sessions[0]).toMatchObject({sessionId: 'session-1', projectName: 'Ocean campaign', stage: 'rendering', creationMode: 'chat'});
+  });
+
+  it('recognizes older projects by their work and gives explicit modes priority', async () => {
+    const root = await fixture();
+    const sessions = {};
+    for (const id of ['legacy', 'adaptive', 'explicit', 'mixed']) {
+      sessions[id] = {session_id: id};
+      const dir = path.join(root, '.working_dir', id);
+      await mkdir(path.join(dir, id === 'adaptive' ? 'adaptive' : 'experimental'), {recursive: true});
+      await mkdir(path.join(dir, 'idea2video'));
+      if (id === 'mixed') await writeFile(path.join(dir, 'idea2video/story.txt'), 'Story');
+    }
+    sessions.explicit.creation_mode = 'chat';
+    await writeFile(path.join(root, '.vimax/sessions.json'), JSON.stringify({sessions}));
+    const state = await readSessionState(root);
+    expect(Object.fromEntries(state.sessions.map(s => [s.sessionId, s.creationMode]))).toEqual({
+      legacy: 'experimental', adaptive: 'adaptive', explicit: 'chat', mixed: 'chat',
+    });
   });
 
   it('restores persisted turn history', async () => {

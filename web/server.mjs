@@ -123,7 +123,7 @@ const server = createServer(async (request, response) => {
       const body = await readJsonBody(request);
       const {sessionId, action} = body;
       if (!['state', 'confirm', 'compose', 'lock', 'select', 'dismiss'].includes(action)) return sendJson(response, 400, {error: 'Unknown action.'});
-      if (!(await readSessionState(repoRoot)).sessions.some(s => s.sessionId === sessionId)) return sendJson(response, 404, {error: 'Project not found.'});
+      await requireProjectMode(sessionId, 'adaptive');
       if (pending?.sessionId === sessionId && action !== 'state') return sendJson(response, 409, {error: 'Wait for the active turn.'});
       const {command, args} = pythonCommand();
       const job = execFileAsync(command, [...args, '-m', 'agent_runtime.experimental'], {
@@ -144,8 +144,7 @@ const server = createServer(async (request, response) => {
       if (!isEditableShotPath(shot) || !['edit', 'image', 'video'].includes(action)) {
         return sendJson(response, 400, {error: 'Invalid shot action.'});
       }
-      const state = await readSessionState(repoRoot);
-      if (!state.sessions.some(s => s.sessionId === sessionId)) return sendJson(response, 404, {error: 'Project not found.'});
+      await requireProjectMode(sessionId, 'chat');
       if (pending || opening || savingConfig || shotAction) return sendJson(response, 409, {error: 'Wait for the current operation to finish.'});
       shotAction = {sessionId, shot, action};
       const notify = () => broadcast({type: 'shot_action', shotAction}, sessionId);
@@ -262,15 +261,22 @@ server.listen(port, host, () => {
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
+async function requireProjectMode(sessionId, mode) {
+  const {sessions} = await readSessionState(repoRoot);
+  const project = sessions.find(s => s.sessionId === sessionId);
+  if (!project) throw Object.assign(new Error('Project not found.'), {statusCode: 404});
+  if (project.creationMode !== mode) {
+    throw Object.assign(new Error('This project belongs to a different creation mode.'), {statusCode: 409});
+  }
+}
+
 async function startAgent({newSession, sessionId, projectName = '', mode}) {
   if (shotAction) throw Object.assign(new Error('Wait for the shot action to finish.'), {statusCode: 409});
   if (savingConfig) throw Object.assign(new Error('Settings are being saved'), {statusCode: 409});
   if (newSession && sessionId) throw new Error('Choose either a new or existing session');
   if (!newSession && !sessionId) throw Object.assign(new Error('A project is required'), {statusCode: 400});
   if (!newSession && agentProcess && activeSessionId === sessionId && mode === activeMode) return opening?.promise ?? sessionId;
-  if (!newSession && mode !== 'chat' && !(await readSessionState(repoRoot)).sessions.some(s => s.sessionId === sessionId)) {
-    throw Object.assign(new Error('Project not found'), {statusCode: 404});
-  }
+  if (!newSession) await requireProjectMode(sessionId, mode);
   if (pending || opening) throw Object.assign(new Error('Another project is running. Wait for it to finish or stop it first.'), {statusCode: 409});
   stopAgent('switch');
   const {command, args} = agentCommand();
@@ -393,13 +399,13 @@ function rememberEvent(turn, event) {
   if (type === 'token') entry = {type, turn_id, delta: event.delta};
   if (type === 'tool_start') entry = {type, turn_id, tool: {id: event.tool?.id, name: event.tool?.name}};
   if (type === 'tool_result') {
-    const {name, ok, content} = event.tool_result || {};
-    entry = {type, turn_id, tool_result: {name, ok, content: ok ? '' : String(content || '').slice(0, 512)}};
+    const {id, name, ok, content} = event.tool_result || {};
+    entry = {type, turn_id, tool_result: {id, name, ok, content: ok ? '' : String(content || '').slice(0, 512)}};
   }
   if (type === 'tool_progress') {
-    entry = {type, turn_id, tool: {name: event.tool?.name}, progress: {stage: event.progress?.stage, message: event.progress?.message}};
+    entry = {type, turn_id, tool: {id: event.tool?.id, name: event.tool?.name}, progress: {stage: event.progress?.stage, message: event.progress?.message}};
     const last = turn.events.at(-1);
-    if (last?.type === type && last.tool.name === entry.tool.name) turn.events.pop();
+    if (last?.type === type && last.tool.name === entry.tool.name && last.tool.id === entry.tool.id) turn.events.pop();
   }
   if (type === 'prompt_trace') entry = {type, turn_id, prompt_trace: {totals: event.prompt_trace?.totals}};
   if (type === 'error') entry = {type, turn_id, message: event.message};

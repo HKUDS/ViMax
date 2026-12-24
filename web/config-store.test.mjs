@@ -31,6 +31,7 @@ describe('agent config store', () => {
     roots.push(root);
     const model = 'bytedance-seed/seedream-5-5';
     const initial = await readAgentConfig(root);
+    expect(initial.sections.llm.model).toBe('openai/gpt-6.3-astra');
     expect(initial.models.image.choices).toContain(model);
     await saveAgentConfig(root, {sections: {image: {model}, video: {model: 'alibaba/happywan'}}});
     const current = await readAgentConfig(root);
