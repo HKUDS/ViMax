@@ -189,6 +189,26 @@ To run a pipeline without an agent session, configure its providers in the match
 
 </details>
 
+### PixelDojo image and video generation
+
+To use PixelDojo in the agent, set `PIXELDOJO_API_KEY` outside the repository
+and configure the media routes separately from your chat model.
+
+```sh
+export VIMAX_IMAGE_BASE_URL=https://pixeldojo.ai/api/v1
+export VIMAX_IMAGE_MODEL=p-image
+export VIMAX_VIDEO_BASE_URL=https://pixeldojo.ai/api/v1
+export VIMAX_VIDEO_MODEL=p-video
+```
+
+For the YAML pipelines, copy the two generator blocks from
+[configs/pixeldojo.yaml](configs/pixeldojo.yaml) into your pipeline config.
+P-Image accepts text, switching to P-Image Edit for one to five local
+references. P-Video accepts text, a first frame, or ordered first and last
+frames. It defaults to five seconds at 720p and supports 1–20 seconds at
+720p or 1080p. Selected references are uploaded to PixelDojo. Each
+generation, including each candidate, spends [PixelDojo credits](https://pixeldojo.ai/api-platform).
+
 ## Citation
 
 If you find ViMax helpful, please consider citing our [technical report](https://arxiv.org/abs/2606.07649):
