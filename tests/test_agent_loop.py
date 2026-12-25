@@ -113,6 +113,29 @@ class AgentLoopTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(marker, json.dumps([events, loop.history]))
             self.assertNotIn(marker, (index.logs_dir / "loop_history.jsonl").read_text())
 
+    async def test_direct_minimax_m4_tool_replay_is_scoped_to_the_official_endpoint(self):
+        marker = "test-continuation"
+        for model, base_url, should_replay in (
+            ("MiniMax-M4", "https://api.minimax.io/v1/", True),
+            ("MiniMax-M4", "https://example.org/v1", False),
+            ("MiniMax-M3", "https://api.minimax.io/v1", False),
+        ):
+            with self.subTest(model=model, base_url=base_url), tempfile.TemporaryDirectory() as tmp:
+                index = SessionIndex(tmp)
+                registry = ToolRegistry([ToolSpec("ping", "Ping", lambda args: ToolResult("ping", True, "ok"), schema={})])
+                llm = CapturingLLM([
+                    AssistantMessage(tool_calls=[ToolCall(name="ping", id="p1")], raw_message={"reasoning_content": marker}),
+                    AssistantMessage(text="done"),
+                ])
+                llm.model, llm.base_url = model, base_url
+                loop = AgentLoop(index, PromptBuilder(f"{tmp}/prompts", index, registry), registry, ToolExecutor(registry, index), llm)
+                events = [event async for event in loop.stream_events("ping once")]
+                replay, result = llm.calls[1][-2:]
+                self.assertEqual(result["tool_call_id"], replay["tool_calls"][0]["id"])
+                self.assertEqual(replay.get("reasoning_content"), marker if should_replay else None)
+                self.assertNotIn(marker, json.dumps([events, loop.history]))
+                self.assertNotIn(marker, (index.logs_dir / "loop_history.jsonl").read_text())
+
     async def test_no_tool_call_finishes(self):
         with tempfile.TemporaryDirectory() as tmp:
             index = SessionIndex(tmp)
