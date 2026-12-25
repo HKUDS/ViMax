@@ -117,14 +117,26 @@ class VideoGeneratorOpenRouterAPI:
         last_status = last_payload.get("status")
         while deadline is None or asyncio.get_running_loop().time() < deadline:
             await asyncio.sleep(poll_interval_seconds)
-            poll_status, poll_payload = await _get_json(
-                poll_url,
-                headers=headers,
-                timeout=timeout,
-                hard_timeout_seconds=request_timeout_seconds,
-            )
+            error = None
+            try:
+                poll_status, poll_payload = await _get_json(
+                    poll_url,
+                    headers=headers,
+                    timeout=timeout,
+                    hard_timeout_seconds=request_timeout_seconds,
+                )
+            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                error = repr(e)
+            else:
+                if poll_status in {408, 409, 425, 429} or poll_status >= 500 or (poll_status < 400 and not isinstance(poll_payload, dict)):
+                    error = f"HTTP {poll_status}: {poll_payload}"
+            if error:
+                # The job runs on without us and is paid for, so a lost read does not end it.
+                last_payload = error
+                _emit_progress(progress, "video_query_error", "OpenRouter video status read failed", {"model": self.model, "job_id": job_id, "error": error})
+                continue
             if poll_status >= 400:
-                raise RuntimeError(f"OpenRouter video poll failed with HTTP {poll_status}: {poll_payload}")
+                raise RuntimeError(f"OpenRouter video poll failed with HTTP {poll_status} for job {job_id}: {poll_payload}")
             last_payload = poll_payload
             status = poll_payload.get("status")
             last_status = status
@@ -226,7 +238,10 @@ async def _get_json(url: str, *, headers: dict[str, str], timeout: aiohttp.Clien
     async def request() -> tuple[int, dict]:
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.get(url, headers=headers) as response:
-                return response.status, await response.json(content_type=None)
+                try:
+                    return response.status, await response.json(content_type=None)
+                except ValueError:  # an error page instead of JSON
+                    return response.status, None
 
     return await asyncio.wait_for(request(), timeout=hard_timeout_seconds + 5)
 

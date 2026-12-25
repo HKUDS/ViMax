@@ -4,6 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 from PIL import Image
 
 from tools import video_generator_openrouter_api as api
@@ -172,6 +174,57 @@ class OpenRouterVideoGeneratorTests(unittest.IsolatedAsyncioTestCase):
             [frame["frame_type"] for frame in payload["frame_images"]],
             ["first_frame", "last_frame"],
         )
+
+
+class OpenRouterVideoPollTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.orders, self.reads, self.answers = 0, 0, []
+
+        async def create(request):
+            self.orders += 1
+            return web.json_response({"id": "job-1", "polling_url": "/api/v1/videos/job-1", "status": "pending"}, status=202)
+
+        async def read(request):
+            self.reads += 1
+            status, body = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+            if status is None:
+                request.transport.close()
+            return web.Response(status=status or 200, text=body)
+
+        async def content(request):
+            return web.Response(body=b"clip")
+
+        app = web.Application()
+        app.router.add_post("/api/v1/videos", create)
+        app.router.add_get("/api/v1/videos/job-1", read)
+        app.router.add_get("/api/v1/videos/job-1/content", content)
+        server = TestServer(app)
+        await server.start_server()
+        self.addAsyncCleanup(server.close)
+        self.generator = VideoGeneratorOpenRouterAPI(api_key="test-key", base_url=str(server.make_url("/api/v1")))
+        self.enterContext(patch.dict(os.environ, {"VIMAX_VIDEO_POLL_INTERVAL_SECONDS": "0.01"}, clear=True))
+
+    async def test_lost_status_reads_keep_the_job(self):
+        for lost in [(503, "{}"), (502, "<html>"), (429, "{}"), (408, "{}"), (200, "<html>"), (200, ""), (None, "")]:
+            with self.subTest(lost=lost):
+                self.orders, self.answers = 0, [lost, lost, (200, '{"status": "completed"}')]
+                output = await self.generator.generate_single_video("walk")
+                self.assertEqual((output.data, self.orders), (b"clip", 1))
+
+    async def test_a_final_error_ends_the_poll_at_once(self):
+        for final in [(401, "{}"), (404, "<html>")]:
+            with self.subTest(final=final):
+                self.orders, self.reads, self.answers = 0, 0, [final]
+                with self.assertRaisesRegex(RuntimeError, f"HTTP {final[0]} for job job-1"):
+                    await self.generator.generate_single_video("walk")
+                self.assertEqual((self.orders, self.reads), (1, 1))
+
+    async def test_lost_status_reads_end_with_the_query_timeout(self):
+        self.answers = [(503, "{}")]
+        with patch.dict(os.environ, {"VIMAX_VIDEO_QUERY_TIMEOUT_SECONDS": "0.3"}):
+            with self.assertRaisesRegex(RuntimeError, "timed out after 0.3s for job job-1.*HTTP 503"):
+                await self.generator.generate_single_video("walk")
+        self.assertEqual(self.orders, 1)
 
 
 if __name__ == "__main__":
