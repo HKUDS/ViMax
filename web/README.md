@@ -2,9 +2,9 @@
 
 The Web UI defaults to **Adaptive Mode**. Each mode has its own project list. Switching modes returns to the last project in that mode, with its own conversation, uploads and artifacts. New projects belong to the selected mode.
 
-**Classic Mode** uses the original ViMax agent loop. Adaptive and **Code to Video** use the [Pi SDK](https://docs.pi.dev/latest/sdk).
+**Workflow Mode** uses the original ViMax agent loop. Adaptive and **Code to Video** use the [Pi SDK](https://docs.pi.dev/latest/sdk).
 
-Use Node.js 22.19+ and `npm ci --include=optional` in `web` for Pi and the Web tests. Classic Mode alone supports Node.js 18+.
+Use Node.js 22.19+ and `npm ci --include=optional` in `web` for Pi and the Web tests. Workflow Mode alone supports Node.js 18+.
 
 New workspaces use OpenRouter for chat, images, video, embeddings and reranking. Set your keys in Settings or the environment. An existing private configuration is not migrated.
 
@@ -54,7 +54,7 @@ Adaptive Mode and Code to Video use Pi's native `bash` tool with an offline Linu
 
 ## Workspace
 
-Open **Artifacts** at the top right of the workspace. **Story** shows expandable narrative text, including the screenplay and any novel synopsis. In **Storyboard**, select a tile in the project overview to jump to its shot. The cast and their portraits follow the overview, then the shots from every scene in order. Dots mark a keyframe or clip currently being generated. **Files** includes project documents, uploads and renders. In **Classic Mode**, **Shot Graph** maps camera dependencies and selected frame references. Use the expand arrows for a full-window view.
+Open **Artifacts** at the top right of the workspace. **Story** shows expandable narrative text, including the screenplay and any novel synopsis. In **Storyboard**, select a tile in the project overview to jump to its shot. The cast and their portraits follow the overview, then the shots from every scene in order. Dots mark a keyframe or clip currently being generated. **Files** includes project documents, uploads and renders. In **Workflow Mode**, **Shot Graph** maps camera dependencies and selected frame references. Use the expand arrows for a full-window view.
 
 The **Skills** switch in the composer enables optional [prompt skills](../integrations/README.md#prompt-skills) for future turns across workspace chats. Use the chevron to browse without enabling them.
 

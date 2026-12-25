@@ -106,7 +106,7 @@ Chat with ViMax, inspect project artifacts, browse storyboards shot by shot, and
 
 New projects open in [Adaptive Mode](web/README.md#adaptive-mode). Tag references with `@` and let Pi choose between code, existing footage, and paid image or video generation. Review takes and lock individual shots in Storyboard.
 
-Choose **Classic Mode** for the original ViMax workflow or [Code to Video](web/README.md#code-to-video) to render locally without a video model.
+Choose **Workflow Mode** for the original ViMax pipeline or [Code to Video](web/README.md#code-to-video) to render locally without a video model.
 
 ## Quick start
 
@@ -140,7 +140,7 @@ image_selection:
 <details>
 <summary>Use the terminal or browser interface</summary>
 
-Both interfaces share the project's configuration and sessions. Install the interface once per workspace and ViMax version. Use Node.js 22.19+ for Adaptive and Code to Video, or 18+ for Classic Mode.
+Both interfaces share the project's configuration and sessions. Install the interface once per workspace and ViMax version. Use Node.js 22.19+ for Adaptive and Code to Video, or 18+ for Workflow Mode.
 
 **Terminal**
 

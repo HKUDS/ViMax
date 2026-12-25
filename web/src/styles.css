@@ -448,7 +448,7 @@ html[data-theme='dark'] .creation-mode {
   .creation-mode label { font-size: 12px; }
 }
 
-@container chat-toolbar (max-width: 407px) {
+@container chat-toolbar (max-width: 470px) {
   .creation-mode {
     grid-column: 1 / -1;
     grid-row: 2;

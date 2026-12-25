@@ -101,7 +101,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 新项目默认使用 [Adaptive Mode](web/README.md#adaptive-mode)。用 `@` 指定参考素材，Pi 可以自主选择代码渲染、复用素材，或调用付费模型生成图片和视频。在 Storyboard 中可以预览不同版本，锁定满意的镜头。
 
-选择 **Classic Mode** 使用原有 ViMax 流程，或切换到 [Code to Video](web/README.md#code-to-video)，不调用视频生成模型，在本地编写代码渲染成片。
+选择 **Workflow Mode** 使用原有 ViMax 流程，或切换到 [Code to Video](web/README.md#code-to-video)，不调用视频生成模型，在本地编写代码渲染成片。
 
 <a name="quick-start"></a>
 
@@ -137,7 +137,7 @@ image_selection:
 <details>
 <summary>使用终端或浏览器界面</summary>
 
-两种界面共用项目配置和会话。Adaptive 和 Code to Video 需要 Node.js 22.19 或更高版本，Classic Mode 需要 Node.js 18 或更高版本。每个工作区、每个 ViMax 版本只需安装一次界面依赖。
+两种界面共用项目配置和会话。Adaptive 和 Code to Video 需要 Node.js 22.19 或更高版本，Workflow Mode 需要 Node.js 18 或更高版本。每个工作区、每个 ViMax 版本只需安装一次界面依赖。
 
 **终端**
 

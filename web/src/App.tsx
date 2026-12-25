@@ -416,7 +416,7 @@ export default function App() {
                 <input type="radio" name="creation-mode" value={value} checked={mode === value}
                   disabled={chat.busy || connecting || uploadingFiles || creatingProject || !!shotAction || editor.saving}
                   onChange={() => chooseMode(value)}/>
-                {['Adaptive Mode', 'Classic Mode', 'Code to Video'][i]}
+                {['Adaptive Mode', 'Workflow Mode', 'Code to Video'][i]}
               </label>)}
             </div>
             <div className="workspace-utility-actions">
