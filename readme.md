@@ -204,3 +204,18 @@ If you find ViMax helpful, please consider citing our [technical report](https:/
   url           = {https://arxiv.org/abs/2606.07649}
 }
 ```
+
+### Optional Pixel Router render backend
+
+Set `PIXELROUTER_API_KEY` in the launching environment (live, billed per output). Replace the two generator blocks in a pipeline YAML file. Keep the other sections unchanged.
+
+```yaml
+image_generator:
+  class_path: tools.pixelrouter.PixelRouterImage
+  init_args: {model: auto, max_cost: 0.10, upload_references: false}
+video_generator:
+  class_path: tools.pixelrouter.PixelRouterVideo
+  init_args: {model: auto, max_cost: 0.80, upload_references: false}
+```
+
+For storyboards with local inputs, enable `upload_references` only for files you may share. Up to four reference images or two video frames (first, last) are sent to temporary URLs readable by anyone with the link for up to two hours. Use JPEG, PNG or WebP up to 8 MiB each. The selected model must support the inputs. Save results immediately and check the job before resubmitting after an interruption.
