@@ -23,8 +23,10 @@ from pipelines.idea2video_pipeline import Idea2VideoPipeline
 from pipelines.script2video_pipeline import Script2VideoPipeline
 from tools.image_generator_nanobanana_yunwu_api import ImageGeneratorNanobananaYunwuAPI
 from tools.image_generator_nanobanana_google_api import ImageGeneratorNanobananaGoogleAPI
+from tools.image_generator_genmagic_api import ImageGeneratorGenMagicAPI
 from tools.image_generator_openrouter_api import ImageGeneratorOpenRouterAPI
 from tools.reranker_bge_silicon_api import RerankerBgeSiliconapi
+from tools.video_generator_genmagic_api import VideoGeneratorGenMagicAPI
 from tools.video_generator_openrouter_api import VideoGeneratorOpenRouterAPI
 from tools.video_generator_omni_google_api import VideoGeneratorOmniGoogleAPI
 from tools.video_generator_veo_google_api import VideoGeneratorVeoGoogleAPI
@@ -578,7 +580,7 @@ def _build_chat_model(workspace_root: str | Path = ".") -> Any:
     )
 
 
-def _build_image_generator() -> ImageGeneratorNanobananaYunwuAPI | ImageGeneratorOpenRouterAPI | ImageGeneratorNanobananaGoogleAPI:
+def _build_image_generator() -> ImageGeneratorNanobananaYunwuAPI | ImageGeneratorOpenRouterAPI | ImageGeneratorGenMagicAPI | ImageGeneratorNanobananaGoogleAPI:
     api_key = image_api_key()
     if not api_key:
         raise RuntimeError("VIMAX_IMAGE_API_KEY, VIMAX_LLM_API_KEY, or configs/agent.local.yaml image/llm api_key is required for image generation")
@@ -589,10 +591,12 @@ def _build_image_generator() -> ImageGeneratorNanobananaYunwuAPI | ImageGenerato
         return ImageGeneratorNanobananaGoogleAPI(api_key=api_key, model=model)
     if provider == "openrouter":
         return ImageGeneratorOpenRouterAPI(api_key=api_key, model=model, base_url=base_url)
+    if provider == "genmagic":
+        return ImageGeneratorGenMagicAPI(api_key=api_key, model=model, base_url=base_url)
     return ImageGeneratorNanobananaYunwuAPI(api_key=api_key, model=model, base_url=base_url)
 
 
-def _build_video_generator() -> VideoGeneratorVeoYunwuAPI | VideoGeneratorOpenRouterAPI | VideoGeneratorOmniGoogleAPI | VideoGeneratorVeoGoogleAPI:
+def _build_video_generator() -> VideoGeneratorVeoYunwuAPI | VideoGeneratorOpenRouterAPI | VideoGeneratorGenMagicAPI | VideoGeneratorOmniGoogleAPI | VideoGeneratorVeoGoogleAPI:
     api_key = video_api_key()
     if not api_key:
         raise RuntimeError("VIMAX_VIDEO_API_KEY, VIMAX_LLM_API_KEY, or configs/agent.local.yaml video/llm api_key is required for video generation")
@@ -607,6 +611,8 @@ def _build_video_generator() -> VideoGeneratorVeoYunwuAPI | VideoGeneratorOpenRo
         raise RuntimeError(f"Unsupported Google video model: {model}")
     if provider == "openrouter":
         return VideoGeneratorOpenRouterAPI(api_key=api_key, model=model, base_url=base_url)
+    if provider == "genmagic":
+        return VideoGeneratorGenMagicAPI(api_key=api_key, model=model, base_url=base_url)
     if provider == "yunwu":
         return VideoGeneratorVeoYunwuAPI(api_key=api_key, t2v_model=model, ff2v_model=model, base_url=base_url)
     raise RuntimeError(f"Unsupported video base_url for automatic provider matching: {base_url}")
