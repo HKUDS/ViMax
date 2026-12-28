@@ -42,6 +42,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## News
 
+- **2026-12-28** Fixed multi-turn tool calls when using the **MiniMax M4** API directly. ([PR #109](https://github.com/HKUDS/ViMax/pull/109))
 - **2026-12-25** [**Adaptive Mode**](web/README.md#adaptive-mode) can now use ViMax to plan stories and camera angles, select keyframes, and render independent shots in parallel. The [Web UI](#web-ui) keeps projects and chats separate for each mode. Use the conversation timeline to jump back to any turn.
 - **2026-12-24** **ViMax 1.5.0** introduces [**Adaptive Mode**](web/README.md#adaptive-mode), the default for new Web UI projects. A general-purpose coding agent chooses between code rendering, image generation, and video diffusion based on creative intent, visual quality, and budget. Reference assets with `@`, generate multiple shots in a single take, and refine individual shots without starting over.
 - **2026-12-23** **Web UI**: Edit and regenerate shots even in projects with over 400 files. ([PR #101](https://github.com/HKUDS/ViMax/pull/101))

@@ -110,9 +110,16 @@ class AgentLoop:
             tool_round += 1
             yield {"type": "status", "turn_id": control.turn_id, "phase": "executing_tools", "message": f"Running tools (round {tool_round})"}
             replay = {"role": "assistant", "content": assistant.text or "", "tool_calls": [_openai_tool_call(call) for call in assistant.tool_calls]}
-            if getattr(self.llm, "model", None) == "minimax/minimax-m4" and assistant.raw_message.get("reasoning_details"):
-                # OpenRouter continuation metadata belongs only in the in-flight tool exchange.
+            # Keep provider-specific continuation data in this tool exchange, not in chat history.
+            model = getattr(self.llm, "model", None)
+            if model == "minimax/minimax-m4" and assistant.raw_message.get("reasoning_details"):
                 replay["reasoning_details"] = assistant.raw_message["reasoning_details"]
+            elif (
+                model in ("MiniMax-M4", "MiniMax-M4-Highspeed")
+                and str(getattr(self.llm, "base_url", "")).rstrip("/") in ("https://api.minimax.io/v1", "https://api-us.minimax.io/v1")
+                and assistant.raw_message.get("reasoning_content")
+            ):
+                replay["reasoning_content"] = assistant.raw_message["reasoning_content"]
             runtime_messages.append(replay)
             round_results: list[ToolResult] = []
             round_model_content: list[dict[str, Any]] = []
