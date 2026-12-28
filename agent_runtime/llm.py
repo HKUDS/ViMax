@@ -94,22 +94,59 @@ class OpenAICompatibleLLM:
 
 def _assistant_message_from_response(response: Any) -> AssistantMessage:
     message = _extract_message(response)
-    text = _message_value(message, "content") or ""
+    text = _extract_text(_message_value(message, "content"))
     calls: list[ToolCall] = []
     for call in _message_value(message, "tool_calls") or []:
         function = _message_value(call, "function") or {}
-        try:
-            arguments = json.loads(_message_value(function, "arguments") or "{}")
-        except json.JSONDecodeError:
-            arguments = {}
+        raw_name = _message_value(function, "name")
+        name = raw_name.strip() if isinstance(raw_name, str) else ""
+        arguments = _parse_tool_arguments(_message_value(function, "arguments"))
         google = _message_value(_message_value(call, "extra_content"), "google")
         signature = _message_value(google, "thought_signature")
+        raw_id = _message_value(call, "id")
+        call_id = raw_id if isinstance(raw_id, str) and raw_id else f"tool-{uuid4().hex[:12]}"
         calls.append(ToolCall(
-            id=_message_value(call, "id") or f"tool-{uuid4().hex[:12]}",
-            name=_message_value(function, "name"), arguments=arguments,
+            id=call_id,
+            name=name,
+            arguments=arguments,
             thought_signature=signature if isinstance(signature, str) else None,
         ))
     return AssistantMessage(text=text, tool_calls=calls, raw_message=_dump_message(message))
+
+
+def _extract_text(content: Any) -> str:
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+                continue
+            kind = _message_value(item, "type")
+            if kind is not None and kind not in {"text", "output_text"}:
+                continue
+            piece = _message_value(item, "text")
+            if isinstance(piece, str):
+                parts.append(piece)
+        return "".join(parts)
+    return str(content)
+
+
+def _parse_tool_arguments(raw: Any) -> dict[str, Any]:
+    if raw is None or raw == "":
+        return {}
+    if isinstance(raw, dict):
+        return dict(raw)
+    if isinstance(raw, (str, bytes, bytearray)):
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
 
 
 def _extract_message(response: Any) -> Any:
@@ -119,7 +156,7 @@ def _extract_message(response: Any) -> Any:
         except json.JSONDecodeError as exc:
             raise LLMResponseShapeError(f"LLM provider returned a string instead of a chat completion object: {response[:300]}") from exc
     choices = _message_value(response, "choices")
-    if not choices:
+    if not isinstance(choices, (list, tuple)) or not choices:
         raise LLMResponseShapeError(f"LLM provider response missing choices: {str(response)[:500]}")
     first_choice = choices[0]
     message = _message_value(first_choice, "message")
