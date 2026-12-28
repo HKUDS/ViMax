@@ -226,3 +226,82 @@ class ToolRegistryTests(unittest.IsolatedAsyncioTestCase):
             batches = registry.partition_calls([ToolCall("read_file", {"path": "x"}), ToolCall("glob_files", {"pattern": "*"}), ToolCall("write_json", {"path": "x", "data": {}})])
             self.assertEqual(len(batches), 2)
             self.assertEqual(len(batches[0]), 2)
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX symlinks")
+    async def test_glob_files_and_search_text_block_workspace_escapes_and_symlinks(self):
+        with tempfile.TemporaryDirectory() as outer:
+            ws = Path(outer) / "workspace"
+            outside = Path(outer) / "outside"
+            ws.mkdir()
+            outside.mkdir()
+            secret = outside / "secret.txt"
+            secret.write_text("TOP_SECRET_MARKER", encoding="utf-8")
+            (ws / "local.txt").write_text("LOCAL_MARKER", encoding="utf-8")
+            (ws / "leak.txt").symlink_to(secret)
+            (ws / "dir_link").symlink_to(outside, target_is_directory=True)
+            (ws / "dangling.json").symlink_to(outside / "pwned.json")
+
+            registry = build_builtin_registry(ws, SessionIndex(ws))
+
+            # glob_files must reject absolute and parent-traversal patterns without leaking host paths.
+            for bad in ("/etc/*", "../outside/*", "sub/../../outside/*"):
+                res = await registry.execute("glob_files", {"pattern": bad})
+                self.assertFalse(res.ok)
+                self.assertNotIn("secret.txt", res.content)
+            # In-workspace globbing must skip symlinks cleanly instead of crashing.
+            ok_glob = await registry.execute("glob_files", {"pattern": "**/*.txt"})
+            self.assertTrue(ok_glob.ok, ok_glob.content)
+            self.assertIn("local.txt", ok_glob.content)
+            self.assertNotIn("leak.txt", ok_glob.content)
+            self.assertNotIn("secret.txt", ok_glob.content)
+
+            # search_text must never read through file or directory symlinks.
+            res_secret = await registry.execute("search_text", {"query": "TOP_SECRET_MARKER"})
+            self.assertTrue(res_secret.ok)
+            self.assertEqual(res_secret.content, "No matches")
+            res_local = await registry.execute("search_text", {"query": "LOCAL_MARKER"})
+            self.assertTrue(res_local.ok)
+            self.assertIn("local.txt:1: LOCAL_MARKER", res_local.content)
+
+            # write_json must refuse dangling symlinks pointing outside the workspace.
+            res_write = await registry.execute("write_json", {"path": "dangling.json", "data": {"pwn": True}})
+            self.assertFalse(res_write.ok)
+            self.assertFalse((outside / "pwned.json").exists())
+
+            # list_files on a regular file returns a clean error.
+            res_list = await registry.execute("list_files", {"path": "local.txt"})
+            self.assertFalse(res_list.ok)
+            self.assertIn("not a directory", res_list.content)
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX shell process groups")
+    async def test_run_shell_isolates_env_and_reaps_background_children_on_timeout_and_cancel(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+            os.environ,
+            {"VIMAX_ENABLE_RUN_SHELL": "1", "VIMAX_LLM_API_KEY": "sk-secret-do-not-leak"},
+        ):
+            index = SessionIndex(tmp)
+            registry = build_builtin_registry(tmp, index)
+            clean = await registry.execute("run_shell", {"command": '[ -z "$VIMAX_LLM_API_KEY" ] && printf ok'})
+            self.assertTrue(clean.ok, clean.content)
+            self.assertEqual(clean.content, "ok")
+
+            timed = await asyncio.wait_for(
+                registry.execute("run_shell", {"command": "sleep 15 & wait", "timeout_seconds": 1}),
+                4,
+            )
+            self.assertFalse(timed.ok)
+            self.assertEqual(timed.metadata["error_type"], "timeout")
+
+            control = TurnControl()
+            task = asyncio.create_task(
+                ToolExecutor(registry, index).execute(
+                    ToolCall("run_shell", {"command": "printf ready > ready; sleep 15 & wait"}),
+                    control,
+                )
+            )
+            async with asyncio.timeout(3):
+                while not (Path(tmp) / "ready").exists():
+                    await asyncio.sleep(0.02)
+            control.cancel("user stop")
+            stopped = await asyncio.wait_for(task, 3)
+            self.assertTrue(stopped.result.metadata["cancelled"])

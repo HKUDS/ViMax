@@ -284,30 +284,76 @@ def build_builtin_registry(workspace_root: str | Path, session_index: Any, adapt
         path = safe_path(args.get("path", "."))
         if not path.exists():
             return ToolResult("list_files", False, f"Path not found: {path}")
+        if not path.is_dir():
+            return ToolResult("list_files", False, f"Path is not a directory: {args.get('path', '.')}")
         rows = [str(item.relative_to(root)) for item in sorted(path.iterdir())]
         return ToolResult("list_files", True, "\n".join(rows) or "No entries")
 
     def glob_files(args: dict[str, Any]) -> ToolResult:
-        pattern = str(args["pattern"])
-        matches = [str(Path(item).resolve().relative_to(root)) for item in glob.glob(str(root / pattern), recursive=True)]
-        return ToolResult("glob_files", True, "\n".join(matches[:200]) or "No matches")
+        pattern = str(args["pattern"]).strip()
+        if (
+            not pattern
+            or "\x00" in pattern
+            or pattern.startswith(("/", "\\"))
+            or Path(pattern).is_absolute()
+            or Path(pattern).drive
+            or ".." in Path(pattern).parts
+        ):
+            return ToolResult("glob_files", False, f"Pattern escapes workspace: {pattern}")
+        matches: list[str] = []
+        for item in glob.iglob(str(root / pattern), recursive=True):
+            candidate = Path(item)
+            if candidate.is_symlink():
+                continue
+            try:
+                resolved = candidate.resolve()
+                rel = resolved.relative_to(root)
+            except (OSError, RuntimeError, ValueError):
+                continue
+            matches.append(str(rel))
+            if len(matches) >= 200:
+                break
+        return ToolResult("glob_files", True, "\n".join(matches) or "No matches")
+
+    max_search_file_bytes = 4 * 1024 * 1024
 
     def search_text(args: dict[str, Any]) -> ToolResult:
         needle = str(args["query"])
         base = safe_path(args.get("path", "."))
+        if not base.exists():
+            return ToolResult("search_text", False, f"Path not found: {args.get('path', '.')}")
+        max_results = min(max(int(args.get("max_results", 100)), 1), 500)
         rows: list[str] = []
-        paths = base.rglob("*") if base.is_dir() else [base]
-        for path in paths:
-            if not path.is_file():
-                continue
+
+        def iter_files() -> list[Path]:
+            if not base.is_dir():
+                return [base]
+            found: list[Path] = []
+            for current, dirs, files in os.walk(base, followlinks=False):
+                current_path = Path(current)
+                dirs[:] = sorted(d for d in dirs if not (current_path / d).is_symlink())
+                for name in sorted(files):
+                    candidate = current_path / name
+                    if candidate.is_symlink():
+                        continue
+                    found.append(candidate)
+            return found
+
+        for path in iter_files():
             try:
-                text = path.read_text(encoding="utf-8")
-            except UnicodeDecodeError:
+                resolved = path.resolve()
+                if not resolved.is_relative_to(root) or not resolved.is_file():
+                    continue
+                if resolved.stat().st_size > max_search_file_bytes:
+                    continue
+                text = resolved.read_text(encoding="utf-8")
+            except (OSError, RuntimeError, UnicodeDecodeError):
                 continue
+            rel = resolved.relative_to(root)
             for idx, line in enumerate(text.splitlines(), start=1):
                 if needle in line:
-                    rows.append(f"{path.relative_to(root)}:{idx}: {line}")
-                    if len(rows) >= int(args.get("max_results", 100)):
+                    rows.append(f"{rel}:{idx}: {line}")
+                    if len(rows) >= max_results:
                         return ToolResult("search_text", True, "\n".join(rows))
         return ToolResult("search_text", True, "\n".join(rows) or "No matches")
 
@@ -372,6 +418,69 @@ def build_builtin_registry(workspace_root: str | Path, session_index: Any, adapt
             return ToolResult(name, False, f"Command rejected by {name} policy.", {"error_type": "command_rejected"})
         return None
 
+    def clean_shell_env(cwd: Path) -> dict[str, str]:
+        if os.name == "posix":
+            return {"PATH": os.defpath, "HOME": str(cwd), "LANG": "C.UTF-8"}
+        env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "COMSPEC", "PATHEXT", "WINDIR", "TEMP", "TMP") if k in os.environ}
+        env["HOME"] = str(cwd)
+        env["USERPROFILE"] = str(cwd)
+        return env
+
+    async def run_bounded_subprocess(
+        tool_name: str,
+        proc: asyncio.subprocess.Process,
+        *,
+        timeout: int,
+        limit: int,
+        runtime: ToolRuntimeContext | None,
+        cancel_message: str,
+        include_timeout_metadata: bool = False,
+    ) -> ToolResult:
+        output = bytearray()
+        truncated = False
+
+        async def collect() -> None:
+            nonlocal truncated
+            assert proc.stdout is not None
+            while chunk := await proc.stdout.read(8192):
+                room = limit - len(output)
+                if room > 0:
+                    output.extend(chunk[:room])
+                if len(chunk) > room:
+                    truncated = True
+            await proc.wait()
+
+        reader = asyncio.create_task(collect())
+        try:
+            async with asyncio.timeout(timeout):
+                while not reader.done():
+                    if runtime and runtime.is_cancelled():
+                        return ToolResult(tool_name, False, cancel_message, {"cancelled": True})
+                    await asyncio.wait({reader}, timeout=0.1 if runtime and runtime.cancel_event else None)
+                await reader
+        except TimeoutError:
+            metadata: dict[str, Any] = {"error_type": "timeout"}
+            if include_timeout_metadata:
+                metadata["timeout_seconds"] = timeout
+            return ToolResult(tool_name, False, f"Command timed out after {timeout}s", metadata)
+        finally:
+            # Pipelines and background jobs share this group. Do not leave them running after a turn.
+            try:
+                if os.name == "posix":
+                    os.killpg(proc.pid, signal.SIGKILL)
+                else:
+                    proc.kill()
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
+            if not reader.done():
+                # A detached process could outlive the process group and hold its output pipe open.
+                try:
+                    await asyncio.wait_for(reader, timeout=1)
+                except TimeoutError:
+                    pass
+        content = output.decode(errors="replace") + ("\n...[truncated]" if truncated else "")
+        return ToolResult(tool_name, proc.returncode == 0, content, {"returncode": proc.returncode, "truncated": truncated})
+
     async def run_shell(args: dict[str, Any], runtime: ToolRuntimeContext | None = None) -> ToolResult:
         command = str(args["command"]).strip()
         if (error := shell_policy("run_shell", command)) is not None:
@@ -380,22 +489,24 @@ def build_builtin_registry(workspace_root: str | Path, session_index: Any, adapt
         output_limit = min(max(int(args.get("output_limit", 20000)), 1000), 50000)
         if runtime:
             runtime.emit_progress("Starting shell command", stage="starting", metadata={"command": command, "timeout_seconds": timeout_seconds})
-        proc = await asyncio.create_subprocess_shell(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        try:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout_seconds)
-        except asyncio.TimeoutError:
-            proc.kill()
-            await proc.communicate()
-            return ToolResult("run_shell", False, f"Command timed out after {timeout_seconds}s", {"error_type": "timeout", "timeout_seconds": timeout_seconds})
-        content = ""
-        if stdout:
-            content += stdout.decode(errors="replace")
-        if stderr:
-            content += stderr.decode(errors="replace")
-        truncated = len(content) > output_limit
-        if truncated:
-            content = content[:output_limit] + "\n...[truncated]"
-        return ToolResult("run_shell", proc.returncode == 0, content, {"returncode": proc.returncode, "truncated": truncated})
+        proc = await asyncio.create_subprocess_shell(
+            command,
+            cwd=root,
+            env=clean_shell_env(root),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            start_new_session=(os.name == "posix"),
+        )
+        return await run_bounded_subprocess(
+            "run_shell",
+            proc,
+            timeout=timeout_seconds,
+            limit=output_limit,
+            runtime=runtime,
+            cancel_message="Shell command stopped.",
+            include_timeout_metadata=True,
+        )
 
     async def bash(args: dict[str, Any], runtime: ToolRuntimeContext | None = None) -> ToolResult:
         command = str(args["command"]).strip()
@@ -412,44 +523,17 @@ def build_builtin_registry(workspace_root: str | Path, session_index: Any, adapt
         limit = min(max(int(args.get("output_limit", 20000)), 1000), 50000)
         proc = await asyncio.create_subprocess_exec(
             binary, "--noprofile", "--norc", "-c", command, cwd=cwd,
-            env={"PATH": os.defpath, "HOME": str(cwd), "LANG": "C.UTF-8"},
+            env=clean_shell_env(cwd),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
         )
-        output = bytearray()
-        truncated = False
-
-        async def collect() -> None:
-            nonlocal truncated
-            while chunk := await proc.stdout.read(8192):
-                room = limit - len(output)
-                truncated |= len(chunk) > room
-                output.extend(chunk[:room])
-            await proc.wait()
-
-        reader = asyncio.create_task(collect())
-        try:
-            async with asyncio.timeout(timeout):
-                while not reader.done():
-                    if runtime and runtime.is_cancelled():
-                        return ToolResult("bash", False, "Bash command stopped.", {"cancelled": True})
-                    await asyncio.wait({reader}, timeout=0.1 if runtime and runtime.cancel_event else None)
-                await reader
-        except TimeoutError:
-            return ToolResult("bash", False, f"Command timed out after {timeout}s", {"error_type": "timeout"})
-        finally:
-            # Pipelines and background jobs share this group. Do not leave them running after a turn.
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            if not reader.done():
-                # A detached process could outlive the process group and hold its output pipe open.
-                try:
-                    await asyncio.wait_for(reader, timeout=1)
-                except TimeoutError:
-                    pass
-        content = output.decode(errors="replace") + ("\n...[truncated]" if truncated else "")
-        return ToolResult("bash", proc.returncode == 0, content, {"returncode": proc.returncode, "truncated": truncated})
+        return await run_bounded_subprocess(
+            "bash",
+            proc,
+            timeout=timeout,
+            limit=limit,
+            runtime=runtime,
+            cancel_message="Bash command stopped.",
+        )
 
     shell_schema = {"command": ToolArgumentSchema(str, True), "timeout_seconds": ToolArgumentSchema(int, False, 30), "output_limit": ToolArgumentSchema(int, False, 20000)}
     specs = [
