@@ -19,6 +19,7 @@ from langchain.chat_models import init_chat_model
 from tools.render_backend import RenderBackend
 from tools.image_orientation import check_keyframe_shape, keyframe_options
 from utils.provider_presets import resolve_chat_model_config
+from utils.text import safe_path_component
 from utils.image_selection import DEFAULT_IMAGE_CANDIDATES, image_candidate_count_from_config, validate_image_candidate_count
 
 
@@ -358,9 +359,14 @@ class Script2VideoPipeline:
             _emit_render_progress(progress, "frame_start", f"Generating first frame for shot {first_shot_idx}", {"camera_idx": camera.idx, "shot_idx": first_shot_idx, "frame_type": "first_frame"})
             available_image_path_and_text_pairs = []
 
+            characters_by_idx = {character.idx: character for character in characters}
             for character_idx in shot_descriptions[first_shot_idx].ff_vis_char_idxs:
-                identifier_in_scene = characters[character_idx].identifier_in_scene
-                registry_item = character_portraits_registry[identifier_in_scene]
+                character = characters_by_idx.get(character_idx)
+                if character is None:
+                    continue
+                registry_item = character_portraits_registry.get(character.identifier_in_scene)
+                if not registry_item:
+                    continue
                 for view, item in registry_item.items():
                     available_image_path_and_text_pairs.append((item["path"], item["description"]))
             
@@ -456,6 +462,10 @@ class Script2VideoPipeline:
         # 2. generate the following frames of the camera
         priority_tasks = []
         normal_tasks = []
+        characters_by_idx = {character.idx: character for character in characters}
+
+        def resolve_visible(char_idxs: List[int]) -> List[CharacterInScene]:
+            return [characters_by_idx[idx] for idx in char_idxs if idx in characters_by_idx]
 
         if shot_descriptions[first_shot_idx].variation_type in ["medium", "large"]:
             task = self.generate_frame_for_single_shot(
@@ -463,7 +473,7 @@ class Script2VideoPipeline:
                 frame_type="last_frame", 
                 first_shot_ff_path_and_text_pair=(first_shot_ff_path, shot_descriptions[first_shot_idx].ff_desc),
                 frame_desc=shot_descriptions[first_shot_idx].lf_desc,
-                visible_characters=[characters[idx] for idx in shot_descriptions[first_shot_idx].lf_vis_char_idxs],
+                visible_characters=resolve_visible(shot_descriptions[first_shot_idx].lf_vis_char_idxs),
                 character_portraits_registry=character_portraits_registry,
                 progress=progress,
             )
@@ -475,7 +485,7 @@ class Script2VideoPipeline:
                     frame_type="first_frame", 
                     first_shot_ff_path_and_text_pair=(first_shot_ff_path, shot_descriptions[first_shot_idx].ff_desc),
                     frame_desc=shot_descriptions[shot_idx].ff_desc,
-                    visible_characters=[characters[idx] for idx in shot_descriptions[shot_idx].ff_vis_char_idxs],
+                    visible_characters=resolve_visible(shot_descriptions[shot_idx].ff_vis_char_idxs),
                     character_portraits_registry=character_portraits_registry,
                     progress=progress,
                 )
@@ -491,7 +501,7 @@ class Script2VideoPipeline:
                     frame_type="last_frame", 
                     first_shot_ff_path_and_text_pair=(first_shot_ff_path, shot_descriptions[first_shot_idx].ff_desc),
                     frame_desc=shot_descriptions[shot_idx].lf_desc,
-                    visible_characters=[characters[idx] for idx in shot_descriptions[shot_idx].lf_vis_char_idxs],
+                    visible_characters=resolve_visible(shot_descriptions[shot_idx].lf_vis_char_idxs),
                     character_portraits_registry=character_portraits_registry,
                     progress=progress,
                 )
@@ -688,8 +698,9 @@ class Script2VideoPipeline:
             _emit_render_progress(progress, "frame_start", f"Generating {frame_type} for shot {shot_idx}", {"shot_idx": shot_idx, "frame_type": frame_type})
             available_image_path_and_text_pairs = []
             for visible_character in visible_characters:
-                identifier_in_scene = visible_character.identifier_in_scene
-                registry_item = character_portraits_registry[identifier_in_scene]
+                registry_item = character_portraits_registry.get(visible_character.identifier_in_scene)
+                if not registry_item:
+                    continue
                 for view, item in registry_item.items():
                     available_image_path_and_text_pairs.append((item["path"], item["description"]))
 
@@ -809,10 +820,16 @@ class Script2VideoPipeline:
                 character_portraits_registry = {}
 
 
+        for character in characters:
+            if not character.is_visible or character.identifier_in_scene in character_portraits_registry:
+                if event := self.character_portrait_events.get(character.idx):
+                    event.set()
+
         tasks = [
             self.generate_portraits_for_single_character(character, style, progress=progress)
             for character in characters
             if character.identifier_in_scene not in character_portraits_registry
+            and character.is_visible
         ]
         if tasks:
             for future in asyncio.as_completed(tasks):
@@ -834,7 +851,9 @@ class Script2VideoPipeline:
         style: str,
         progress: Callable[[str, str, Dict[str, Any] | None], None] | None = None,
     ):
-        character_dir = os.path.join(self.working_dir, "character_portraits", f"{character.idx}_{character.identifier_in_scene}")
+        character_dir = os.path.join(
+            self.working_dir, "character_portraits", f"{character.idx}_{safe_path_component(character.identifier_in_scene)}"
+        )
         os.makedirs(character_dir, exist_ok=True)
         _emit_render_progress(progress, "character_portrait_start", f"Generating portraits for {character.identifier_in_scene}", {"character_idx": character.idx, "identifier": character.identifier_in_scene})
 
@@ -853,8 +872,12 @@ class Script2VideoPipeline:
             pass
         else:
             _emit_render_progress(progress, "character_portrait_side_start", f"Generating side portrait for {character.identifier_in_scene}", {"character_idx": character.idx, "identifier": character.identifier_in_scene})
-            side_portrait_output = await self.character_portraits_generator.generate_side_portrait(character, front_portrait_path)
-            side_portrait_output.save(side_portrait_path)
+            try:
+                side_portrait_output = await self.character_portraits_generator.generate_side_portrait(character, front_portrait_path)
+                side_portrait_output.save(side_portrait_path)
+            except Exception as e:
+                logging.warning("Side portrait generation failed for %s (%s); reusing front portrait as fallback.", character.identifier_in_scene, e)
+                shutil.copy(front_portrait_path, side_portrait_path)
             _emit_render_progress(progress, "character_portrait_side_done", f"Generated side portrait for {character.identifier_in_scene}", {"character_idx": character.idx, "identifier": character.identifier_in_scene, "path": side_portrait_path})
 
         back_portrait_path = os.path.join(character_dir, "back.png")
@@ -862,11 +885,16 @@ class Script2VideoPipeline:
             pass
         else:
             _emit_render_progress(progress, "character_portrait_back_start", f"Generating back portrait for {character.identifier_in_scene}", {"character_idx": character.idx, "identifier": character.identifier_in_scene})
-            back_portrait_output = await self.character_portraits_generator.generate_back_portrait(character, front_portrait_path)
-            back_portrait_output.save(back_portrait_path)
+            try:
+                back_portrait_output = await self.character_portraits_generator.generate_back_portrait(character, front_portrait_path)
+                back_portrait_output.save(back_portrait_path)
+            except Exception as e:
+                logging.warning("Back portrait generation failed for %s (%s); reusing front portrait as fallback.", character.identifier_in_scene, e)
+                shutil.copy(front_portrait_path, back_portrait_path)
             _emit_render_progress(progress, "character_portrait_back_done", f"Generated back portrait for {character.identifier_in_scene}", {"character_idx": character.idx, "identifier": character.identifier_in_scene, "path": back_portrait_path})
 
-        self.character_portrait_events[character.idx].set()
+        if event := self.character_portrait_events.get(character.idx):
+            event.set()
 
         print(f"☑️ Completed character portrait generation for {character.identifier_in_scene}.")
         _emit_render_progress(progress, "character_portrait_done", f"Portraits for {character.identifier_in_scene} ready", {"character_idx": character.idx, "identifier": character.identifier_in_scene})

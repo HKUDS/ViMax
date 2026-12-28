@@ -5,7 +5,7 @@ from pathlib import Path
 
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
-from interfaces import Camera, ShotBriefDescription, ShotDescription
+from interfaces import Camera, CharacterInScene, ImageOutput, ShotBriefDescription, ShotDescription
 from pipelines.script2video_pipeline import Script2VideoPipeline, _group_shots_into_cameras
 
 
@@ -127,6 +127,88 @@ class Script2VideoPipelineGuardTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("construct_camera_tree_retry", events)
             self.assertEqual(result["camera_tree"][0].idx, 3)
             self.assertTrue((Path(tmp) / "camera_tree.json").exists())
+
+    async def test_character_portraits_sanitize_names_skip_invisible_and_fallback_views(self):
+        import asyncio
+        from PIL import Image
+
+        class FakePortraitsGenerator:
+            def __init__(self):
+                self.generated = []
+
+            async def generate_front_portrait(self, character, style):
+                self.generated.append(("front", character.identifier_in_scene))
+                return ImageOutput(fmt="pil", ext="png", data=Image.new("RGB", (16, 16), "blue"))
+
+            async def generate_side_portrait(self, character, front_path):
+                self.generated.append(("side", character.identifier_in_scene))
+                raise RuntimeError("IMAGE_OTHER")
+
+            async def generate_back_portrait(self, character, front_path):
+                self.generated.append(("back", character.identifier_in_scene))
+                raise RuntimeError("IMAGE_OTHER")
+
+        with tempfile.TemporaryDirectory() as outer:
+            working_dir = Path(outer) / "scene"
+            working_dir.mkdir()
+            pipeline = Script2VideoPipeline(chat_model=object(), image_generator=object(), video_generator=object(), working_dir=str(working_dir))
+            fake_gen = FakePortraitsGenerator()
+            pipeline.character_portraits_generator = fake_gen
+            characters = [
+                CharacterInScene(idx=0, identifier_in_scene="../../Alice/Bob", is_visible=True, static_features="hero", dynamic_features="coat"),
+                CharacterInScene(idx=1, identifier_in_scene="Offscreen Narrator", is_visible=False, static_features="", dynamic_features=None),
+            ]
+            for c in characters:
+                pipeline.character_portrait_events[c.idx] = asyncio.Event()
+
+            registry = await pipeline.generate_character_portraits(characters, None, "Cinematic")
+            self.assertIn("../../Alice/Bob", registry)
+            self.assertNotIn("Offscreen Narrator", registry)
+            self.assertTrue(pipeline.character_portrait_events[0].is_set())
+            self.assertTrue(pipeline.character_portrait_events[1].is_set())
+            self.assertEqual([name for _, name in fake_gen.generated], ["../../Alice/Bob"] * 3)
+
+            for view in ("front", "side", "back"):
+                saved = Path(registry["../../Alice/Bob"][view]["path"]).resolve()
+                self.assertTrue(saved.is_relative_to((working_dir / "character_portraits").resolve()))
+                self.assertTrue(saved.is_file())
+
+    async def test_frame_generation_skips_missing_or_invisible_character_portraits(self):
+        import asyncio
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pipeline = Script2VideoPipeline(chat_model=object(), image_generator=object(), video_generator=object(), working_dir=tmp)
+            shot_dir = Path(tmp) / "shots" / "0"
+            shot_dir.mkdir(parents=True)
+            pipeline.frame_events[0] = {"first_frame": asyncio.Event(), "last_frame": asyncio.Event()}
+            captured_pairs = []
+
+            class FakeSelector:
+                async def select_reference_images_and_generate_prompt(self, available_image_path_and_text_pairs, frame_description):
+                    captured_pairs.extend(available_image_path_and_text_pairs)
+                    return {"reference_image_path_and_text_pairs": [], "text_prompt": frame_description}
+
+            async def fake_best_image(**kwargs):
+                return ImageOutput(fmt="pil", ext="png", data=Image.new("RGB", (16, 9), "green"))
+
+            pipeline.reference_image_selector = FakeSelector()
+            pipeline.generate_and_select_best_image = fake_best_image
+
+            characters = [
+                CharacterInScene(idx=2, identifier_in_scene="Alice", is_visible=True, static_features="hero", dynamic_features="coat"),
+                CharacterInScene(idx=5, identifier_in_scene="Narrator", is_visible=False, static_features="", dynamic_features=None),
+            ]
+            shot = ShotDescription(
+                idx=0, cam_idx=0, is_last=True, visual_desc="scene", audio_desc="voice",
+                variation_type="small", variation_reason="still", ff_desc="wide", ff_vis_char_idxs=[2, 5, 99],
+                lf_desc="wide", lf_vis_char_idxs=[], motion_desc="hold",
+            )
+            camera = Camera(idx=0, active_shot_idxs=[0])
+            registry = {"Alice": {"front": {"path": str(Path(tmp) / "alice.png"), "description": "Alice front"}}}
+            await pipeline.generate_frames_for_single_camera(camera, [shot], characters, registry, [])
+            self.assertTrue(pipeline.frame_events[0]["first_frame"].is_set())
+            self.assertEqual(captured_pairs, [(str(Path(tmp) / "alice.png"), "Alice front")])
 
 
 if __name__ == "__main__":
