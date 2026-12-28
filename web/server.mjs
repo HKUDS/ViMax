@@ -1,4 +1,4 @@
-import {createReadStream, existsSync} from 'node:fs';
+import {constants as fsConstants, createReadStream, existsSync, lstatSync, realpathSync} from 'node:fs';
 import {mkdir, open, readFile, rename, writeFile} from 'node:fs/promises';
 import {pipeline} from 'node:stream/promises';
 import {createServer} from 'node:http';
@@ -57,6 +57,9 @@ let vite = null;
 const server = createServer(async (request, response) => {
   const url = new URL(request.url || '/', `http://${request.headers.host || `${host}:${port}`}`);
   try {
+    if (url.pathname.startsWith('/api/') && !['GET', 'HEAD'].includes(request.method || 'GET') && isCrossOriginRequest(request, url)) {
+      return sendJson(response, 403, {error: 'Cross-origin requests are not allowed.'});
+    }
     if (url.pathname === '/api/events' && request.method === 'GET') {
       return await openEventStream(request, response, url.searchParams.get('session') || '');
     }
@@ -75,7 +78,7 @@ const server = createServer(async (request, response) => {
     if (url.pathname === '/api/skills' && request.method === 'PUT') {
       if (!request.headers['content-type']?.startsWith('application/json') ||
           (request.headers.origin && request.headers.origin !== url.origin)) return sendJson(response, 403, {error: 'Expected same-origin JSON.'});
-      const {enabled} = JSON.parse((await readBinaryBody(request, 1024)).toString());
+      const {enabled} = await readJsonBody(request, 1024);
       if (typeof enabled !== 'boolean') return sendJson(response, 400, {error: 'Expected enabled to be true or false.'});
       await mkdir(path.dirname(skillPreference), {recursive: true});
       const temp = skillPreference + '.' + randomUUID() + '.tmp';
@@ -139,7 +142,7 @@ const server = createServer(async (request, response) => {
           (request.headers.origin && request.headers.origin !== url.origin)) {
         return sendJson(response, 403, {error: 'Expected a same-origin JSON request.'});
       }
-      const body = JSON.parse((await readBinaryBody(request, 512_000)).toString('utf8'));
+      const body = await readJsonBody(request, 512_000);
       const {sessionId, shot, action} = body;
       if (!isEditableShotPath(shot) || !['edit', 'image', 'video'].includes(action)) {
         return sendJson(response, 400, {error: 'Invalid shot action.'});
@@ -515,22 +518,37 @@ function splitArgs(value) {
   return value.split(/\s+/).map((part) => part.trim()).filter(Boolean);
 }
 
-async function readJsonBody(request) {
-  const chunks = [];
-  for await (const chunk of request) chunks.push(chunk);
-  if (!chunks.length) return {};
-  const text = Buffer.concat(chunks).toString('utf8');
-  if (text.length > 1_000_000) throw new Error('Request body is too large');
-  return JSON.parse(text);
+function isCrossOriginRequest(request, url) {
+  const origin = request.headers.origin;
+  if (origin && origin !== url.origin) return true;
+  const fetchSite = request.headers['sec-fetch-site'];
+  if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') return true;
+  return false;
 }
 
-async function readBinaryBody(request, maxBytes) {
+const JSON_MAX_BYTES = 1_000_000;
+
+async function readJsonBody(request, maxBytes = JSON_MAX_BYTES) {
+  const declaredSize = Number(request.headers['content-length'] || 0);
+  if (Number.isFinite(declaredSize) && declaredSize > maxBytes) {
+    throw Object.assign(new Error('Request body is too large'), {statusCode: 413});
+  }
+  const raw = await readBinaryBody(request, maxBytes, 'Request body is too large');
+  if (!raw.byteLength) return {};
+  try {
+    return JSON.parse(raw.toString('utf8'));
+  } catch {
+    throw Object.assign(new Error('Invalid JSON request body'), {statusCode: 400});
+  }
+}
+
+async function readBinaryBody(request, maxBytes, limitMessage = `File exceeds the ${formatByteLimit(maxBytes)} upload limit`) {
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
     if (size > maxBytes) {
-      const error = new Error(`File exceeds the ${formatByteLimit(maxBytes)} upload limit`);
+      const error = new Error(limitMessage);
       error.statusCode = 413;
       throw error;
     }
@@ -553,7 +571,7 @@ async function streamArtifact(request, response, sessionId, relativePath) {
   const filePath = resolveArtifactPath(repoRoot, sessionId, relativePath);
   let handle;
   try {
-    handle = await open(filePath, 'r');
+    handle = await open(filePath, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
     const info = await handle.stat();
     if (!info.isFile()) return sendJson(response, 404, {error: 'Artifact not found'});
     // Project SVGs are editable source, not trusted site assets.
@@ -580,6 +598,7 @@ async function streamArtifact(request, response, sessionId, relativePath) {
     if (response.destroyed) return;
     if (response.headersSent) return response.destroy();
     if (error.code === 'ENOENT') return sendJson(response, 404, {error: 'Artifact not found'});
+    if (error.code === 'ELOOP') return sendJson(response, 403, {error: 'Artifact path escapes the active session'});
     throw error;
   } finally {
     await handle?.close();
@@ -588,10 +607,21 @@ async function streamArtifact(request, response, sessionId, relativePath) {
 
 async function serveProductionApp(response, pathname) {
   const requested = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
-  const candidate = path.resolve(webRoot, 'dist', requested);
   const distRoot = path.resolve(webRoot, 'dist');
-  const safeCandidate = candidate.startsWith(`${distRoot}${path.sep}`) ? candidate : path.join(distRoot, 'index.html');
-  const filePath = existsSync(safeCandidate) ? safeCandidate : path.join(distRoot, 'index.html');
+  const candidate = path.resolve(distRoot, requested);
+  const indexHtml = path.join(distRoot, 'index.html');
+  let filePath = indexHtml;
+  if (candidate.startsWith(`${distRoot}${path.sep}`) && existsSync(candidate)) {
+    try {
+      const realDist = realpathSync(distRoot);
+      const info = lstatSync(candidate);
+      if (info.isFile() && !info.isSymbolicLink() && realpathSync(candidate).startsWith(`${realDist}${path.sep}`)) {
+        filePath = candidate;
+      }
+    } catch {
+      filePath = indexHtml;
+    }
+  }
   const body = await readFile(filePath);
   response.writeHead(200, {'Content-Type': artifactContentType(filePath)});
   response.end(body);

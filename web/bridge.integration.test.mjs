@@ -1,6 +1,6 @@
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rm, symlink, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -135,4 +135,30 @@ it('applies the shared skills preference to the next prompt, not to the precedin
   await expect.poll(async () => readFile(path.join(root,'.working_dir/beta/skills-flag'),'utf8').catch(()=>null)).toBe('true');
   expect(await readFile(path.join(root,'.working_dir/alpha/skills-flag'),'utf8')).toBe('false');
   expect((await set(false)).status).toBe(200);
+});
+
+it('rejects cross-origin mutations, artifact symlinks, and oversized JSON bodies', async () => {
+  const cross = {origin: 'https://evil.invalid'};
+  const crossSite = {'sec-fetch-site': 'cross-site'};
+  for (const headers of [cross, crossSite, {origin: 'null'}]) {
+    expect((await fetch(base + '/api/agent/start', {method: 'POST', headers, body: JSON.stringify({sessionId: 'beta'})})).status).toBe(403);
+    expect((await fetch(base + '/api/messages', {method: 'POST', headers, body: JSON.stringify({sessionId: 'beta', text: 'hi'})})).status).toBe(403);
+    expect((await fetch(base + '/api/agent/stop', {method: 'POST', headers, body: JSON.stringify({sessionId: 'beta'})})).status).toBe(403);
+    expect((await fetch(base + '/api/uploads?session=beta&name=x.txt', {method: 'POST', headers, body: 'hi'})).status).toBe(403);
+    expect((await fetch(base + '/api/config', {method: 'PUT', headers, body: JSON.stringify({sections: {}})})).status).toBe(403);
+    expect((await fetch(base + '/api/sessions?session=beta', {method: 'DELETE', headers})).status).toBe(403);
+  }
+
+  // Symlink inside a session must never leak files outside the session.
+  await mkdir(path.join(root, 'configs'), {recursive: true});
+  const secret = path.join(root, 'configs/agent.local.yaml');
+  await writeFile(secret, 'llm:\n  api_key: sk-live-secret\n');
+  await symlink(secret, path.join(root, '.working_dir/beta/leak.yaml'));
+  expect((await fetch(base + '/api/artifact?session=beta&path=leak.yaml')).status).toBe(403);
+  expect((await fetch(base + '/api/artifact?session=beta&path=../../configs/agent.local.yaml')).status).toBe(403);
+
+  // Oversized or invalid JSON bodies return 413 / 400 cleanly.
+  const huge = JSON.stringify({sessionId: 'beta', text: 'x'.repeat(1_050_000)});
+  expect((await fetch(base + '/api/messages', {method: 'POST', body: huge})).status).toBe(413);
+  expect((await fetch(base + '/api/messages', {method: 'POST', body: '{bad-json'})).status).toBe(400);
 });

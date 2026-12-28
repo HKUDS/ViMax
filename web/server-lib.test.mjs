@@ -1,4 +1,4 @@
-import {mkdtemp, mkdir, readFile, stat, writeFile} from 'node:fs/promises';
+import {mkdtemp, mkdir, readFile, stat, symlink, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {afterEach, describe, expect, it} from 'vitest';
@@ -178,12 +178,30 @@ describe('web bridge state', () => {
     expect(JSON.stringify(activity)).not.toContain('working_dir');
   });
 
-  it('lists media artifacts and blocks path traversal', async () => {
+  it('lists media artifacts and blocks lexical and symlink path traversal', async () => {
     const root = await fixture();
-    await writeFile(path.join(root, '.working_dir', 'session-1', 'script2video', 'shots', '0', 'first_frame.png'), 'image');
+    const sessionDir = path.join(root, '.working_dir', 'session-1');
+    await writeFile(path.join(sessionDir, 'script2video', 'shots', '0', 'first_frame.png'), 'image');
+    const outsideDir = path.join(root, 'configs');
+    await mkdir(outsideDir, {recursive: true});
+    const secretFile = path.join(outsideDir, 'agent.local.yaml');
+    await writeFile(secretFile, 'llm:\n  api_key: sk-secret\n');
+    await symlink(secretFile, path.join(sessionDir, 'secret-link.yaml'));
+    await symlink(outsideDir, path.join(sessionDir, 'dir-link'), 'dir');
+    await symlink(path.join(outsideDir, 'dangling.txt'), path.join(sessionDir, 'dangling-link.txt'));
+    await symlink(path.join(sessionDir, 'script2video', 'shots', '0', 'first_frame.png'), path.join(sessionDir, 'inner-link.png'));
+
     const artifacts = await listSessionArtifacts(root, 'session-1');
     expect(artifacts[0]).toMatchObject({kind: 'image', name: 'first_frame.png'});
     expect(() => resolveArtifactPath(root, 'session-1', '../../secrets')).toThrow(/escapes/);
+    expect(() => resolveArtifactPath(root, 'session-1', 'secret-link.yaml')).toThrow(/escapes/);
+    expect(() => resolveArtifactPath(root, 'session-1', 'dir-link/agent.local.yaml')).toThrow(/escapes/);
+    expect(() => resolveArtifactPath(root, 'session-1', 'dir-link/missing.txt')).toThrow(/escapes/);
+    expect(() => resolveArtifactPath(root, 'session-1', 'dangling-link.txt')).toThrow(/escapes/);
+    expect(() => resolveArtifactPath(root, 'session-1', 'inner-link.png')).toThrow(/escapes/);
+    expect(() => resolveArtifactPath(root, 'session-1', 'missing\0.png')).toThrow(/escapes/);
+    // Missing regular paths still resolve so the HTTP handler can return 404.
+    expect(resolveArtifactPath(root, 'session-1', 'missing.mp4')).toBe(path.join(sessionDir, 'missing.mp4'));
   });
 
   it('keeps storyboard previews and editable shot descriptions beyond the listing limit', async () => {

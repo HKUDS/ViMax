@@ -1,4 +1,4 @@
-import {existsSync} from 'node:fs';
+import {existsSync, lstatSync, realpathSync} from 'node:fs';
 import {lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -303,11 +303,56 @@ export async function readSessionArtifacts(repoRoot, sessionId) {
   return {artifacts, ratioLocked};
 }
 
+function forbiddenArtifactPath() {
+  return Object.assign(new Error('Artifact path escapes the active session'), {statusCode: 403});
+}
+
+function realPathOrAncestor(target) {
+  let current = path.resolve(target);
+  const rest = [];
+  for (;;) {
+    try {
+      const real = realpathSync(current);
+      return rest.length ? path.join(real, ...rest.reverse()) : real;
+    } catch (error) {
+      if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') {
+        try {
+          if (lstatSync(current).isSymbolicLink()) return null;
+        } catch {
+          // Path component does not exist; walk up to its parent.
+        }
+        const parent = path.dirname(current);
+        if (parent === current) return current;
+        rest.push(path.basename(current));
+        current = parent;
+        continue;
+      }
+      return null;
+    }
+  }
+}
+
 export function resolveArtifactPath(repoRoot, sessionId, relativePath) {
+  const raw = String(relativePath || '');
+  if (raw.includes('\0')) throw forbiddenArtifactPath();
   const sessionRoot = resolveSessionRoot(repoRoot, sessionId);
-  const candidate = path.resolve(sessionRoot, String(relativePath || ''));
+  const candidate = path.resolve(sessionRoot, raw);
   if (candidate === sessionRoot || !candidate.startsWith(`${sessionRoot}${path.sep}`)) {
-    throw new Error('Artifact path escapes the active session');
+    throw forbiddenArtifactPath();
+  }
+  if (existsSync(sessionRoot)) {
+    if (lstatSync(sessionRoot).isSymbolicLink()) throw forbiddenArtifactPath();
+    const realRoot = realpathSync(sessionRoot);
+    try {
+      if (lstatSync(candidate).isSymbolicLink()) throw forbiddenArtifactPath();
+    } catch (error) {
+      if (error?.statusCode === 403) throw error;
+      if (error?.code !== 'ENOENT' && error?.code !== 'ENOTDIR') throw forbiddenArtifactPath();
+    }
+    const realCandidate = realPathOrAncestor(candidate);
+    if (!realCandidate || realCandidate === realRoot || !realCandidate.startsWith(`${realRoot}${path.sep}`)) {
+      throw forbiddenArtifactPath();
+    }
   }
   return candidate;
 }
