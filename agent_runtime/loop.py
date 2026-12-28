@@ -6,6 +6,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, AsyncIterator
 
+from utils.text import sanitize_error_text
+
+from .config import llm_api_key, llm_base_url, llm_model
 from .context_compactor import ContextCompactor, CompactionResult
 from .llm import OpenAICompatibleLLM
 from .models import ToolCall, ToolResult, TurnControl
@@ -86,7 +89,7 @@ class AgentLoop:
                 assistant = await self.llm.complete(runtime_messages, tools=tool_schemas)
             except Exception as exc:
                 status = "failed"
-                final_text = f"Agent LLM request failed: {exc}"
+                final_text = f"Agent LLM request failed: {sanitize_error_text(exc)}"
                 transitions.append(_transition("sampling_assistant", "finalizing_answer", "llm_sampling_failed"))
                 yield {"type": "error", "turn_id": control.turn_id, "message": final_text, "metadata": {"error_type": "llm_sampling_failed"}}
                 break
@@ -225,5 +228,9 @@ def build_runtime(workspace_root: str | Path = ".", llm: Any | None = None, adap
     registry = build_builtin_registry(root, session_index, specs)
     executor = ToolExecutor(registry, session_index)
     prompt_builder = PromptBuilder(root / "prompts", session_index, registry)
-    resolved_llm = llm or OpenAICompatibleLLM()
+    resolved_llm = llm or OpenAICompatibleLLM(
+        model=llm_model(root),
+        base_url=llm_base_url(root),
+        api_key=llm_api_key(root),
+    )
     return AgentLoop(session_index, prompt_builder, registry, executor, resolved_llm, ContextCompactor(resolved_llm))

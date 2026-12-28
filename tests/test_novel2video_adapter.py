@@ -220,9 +220,10 @@ class NovelAdapterTests(unittest.IsolatedAsyncioTestCase):
             index = SessionIndex(tmp)
             empty = index.create(project_name="Novel draft")
             adapter = ViMaxAdapters(Path(tmp), index)
-            with patch("agent_runtime.vimax_adapters._build_novel_pipeline", side_effect=lambda working_dir: FakeNovelPipeline(Path(working_dir))):
+            with patch("agent_runtime.vimax_adapters._build_novel_pipeline", side_effect=lambda working_dir, workspace_root=".": FakeNovelPipeline(Path(working_dir))) as factory:
                 result = await adapter.vimax_novel_planning({"novel_text": "Hero opens a door."})
             self.assertTrue(result.ok)
+            self.assertEqual(factory.call_args.kwargs["workspace_root"], adapter.workspace_root)
             payload = json.loads(result.content)
             self.assertEqual(payload["session_id"], empty["session_id"])
             self.assertEqual(index.active()["project_name"], "Novel draft")
@@ -245,7 +246,7 @@ class NovelAdapterTests(unittest.IsolatedAsyncioTestCase):
             adapter = ViMaxAdapters(Path(tmp), index)
             progress_events = []
             runtime = ToolRuntimeContext("vimax_novel_planning", "vimax_novel_planning", turn_id="turn-test", progress_callback=progress_events.append)
-            with patch("agent_runtime.vimax_adapters._build_novel_pipeline", side_effect=lambda working_dir: FakeNovelPipeline(Path(working_dir))):
+            with patch("agent_runtime.vimax_adapters._build_novel_pipeline", side_effect=lambda working_dir, workspace_root=".": FakeNovelPipeline(Path(working_dir))):
                 result = await adapter.vimax_novel_planning({"novel_text": "Hero opens a door.", "style": "noir"}, runtime)
             self.assertTrue(result.ok)
             payload = json.loads(result.content)
@@ -272,11 +273,12 @@ class NovelAdapterTests(unittest.IsolatedAsyncioTestCase):
                  patch("agent_runtime.vimax_adapters._build_chat_model", return_value=object()), \
                  patch("agent_runtime.vimax_adapters._build_image_generator", return_value=object()), \
                  patch("agent_runtime.vimax_adapters._build_video_generator", return_value=object()), \
-                 patch("agent_runtime.vimax_adapters._build_novel_render_pipeline", side_effect=lambda working_dir, chat_model, image_generator, video_generator, num_image_candidates, aspect_ratio: FakeNovelRenderPipeline(Path(working_dir))) as factory:
+                 patch("agent_runtime.vimax_adapters._build_novel_render_pipeline", side_effect=lambda working_dir, chat_model, image_generator, video_generator, num_image_candidates, aspect_ratio, workspace_root=".": FakeNovelRenderPipeline(Path(working_dir))) as factory:
                 result = await adapter.vimax_render_video({}, runtime)
             self.assertTrue(result.ok)
             self.assertEqual(factory.call_args.kwargs["num_image_candidates"], 3)
             self.assertEqual(factory.call_args.kwargs["aspect_ratio"], "16:9")
+            self.assertEqual(factory.call_args.kwargs["workspace_root"], adapter.workspace_root)
             payload = json.loads(result.content)
             self.assertEqual(payload["render_mode"], "novel2video")
             self.assertTrue(payload["scene_render_completed"])

@@ -269,3 +269,55 @@ class AgentLoopTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(data_url, json.dumps(events))
             self.assertNotIn(data_url, json.dumps(loop.history))
             self.assertNotIn(data_url, (index.logs_dir / "tool_calls.jsonl").read_text(encoding="utf-8"))
+
+    async def test_llm_sampling_and_tool_errors_redact_credentials_in_events_and_logs(self):
+        class SecretFailingLLM:
+            async def complete(self, messages, tools):
+                raise RuntimeError("401 Unauthorized: Authorization: Bearer sk-live-9999 ?key=AIzaSy0123456789abcdef12")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            index = SessionIndex(tmp)
+            registry = ToolRegistry([
+                ToolSpec("boom", "Boom", lambda args: ToolResult("boom", False, "Failed with x-api-key: topsecret123 sk-tool-777"), schema={})
+            ])
+            loop = AgentLoop(index, PromptBuilder(f"{tmp}/prompts", index, registry), registry, ToolExecutor(registry, index), SecretFailingLLM())
+            events = [event async for event in loop.stream_events("start")]
+            serialized = json.dumps(events)
+            self.assertNotIn("sk-live-9999", serialized)
+            self.assertNotIn("AIzaSy0123456789abcdef12", serialized)
+            self.assertIn("<redacted>", serialized)
+            log_text = (index.logs_dir / "loop_history.jsonl").read_text(encoding="utf-8")
+            self.assertNotIn("sk-live-9999", log_text)
+            self.assertNotIn("AIzaSy0123456789abcdef12", log_text)
+
+            executor = ToolExecutor(registry, index)
+            from agent_runtime.models import TurnControl
+            await executor.execute(ToolCall(name="boom", arguments={}), TurnControl())
+            tool_log = (index.logs_dir / "tool_calls.jsonl").read_text(encoding="utf-8")
+            self.assertNotIn("topsecret123", tool_log)
+            self.assertNotIn("sk-tool-777", tool_log)
+
+    def test_build_runtime_uses_workspace_root_llm_config(self):
+        from pathlib import Path
+        from agent_runtime.config import load_agent_config
+        from agent_runtime.loop import build_runtime
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "workspace"
+            (ws / "configs").mkdir(parents=True)
+            (ws / "configs" / "agent.local.yaml").write_text(
+                "llm:\n  api_key: ws-loop-key\n  model: custom-loop-model\n  base_url: https://loop.example.invalid/v1\n",
+                encoding="utf-8",
+            )
+            load_agent_config.cache_clear()
+            try:
+                with patch.dict("os.environ", {}, clear=True), \
+                     patch("agent_runtime.loop.OpenAICompatibleLLM") as llm_cls:
+                    build_runtime(ws, adapter_specs=[])
+                llm_cls.assert_called_once_with(
+                    model="custom-loop-model",
+                    base_url="https://loop.example.invalid/v1",
+                    api_key="ws-loop-key",
+                )
+            finally:
+                load_agent_config.cache_clear()
