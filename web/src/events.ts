@@ -59,7 +59,7 @@ export function applyAgentEvent(state: ChatState, event: AgentEvent): ChatState 
     }
     case 'tool_progress': {
       const name = event.tool?.name || event.tool?.requested_name || 'tool';
-      return upsertLatestToolActivity(state, name, {
+      return updateToolActivity(state, turnId, event.tool?.id, {
         role: 'activity',
         tool: name,
         status: 'running',
@@ -70,7 +70,7 @@ export function applyAgentEvent(state: ChatState, event: AgentEvent): ChatState 
     case 'tool_result': {
       const name = event.tool_result?.name || 'tool';
       const ok = event.tool_result?.ok !== false;
-      return upsertLatestToolActivity(state, name, {
+      return updateToolActivity(state, turnId, event.tool_result?.id, {
         role: 'activity',
         tool: name,
         status: ok ? 'done' : 'error',
@@ -139,7 +139,9 @@ function upsertActivity(state: ChatState, message: Message): ChatState {
   return {...state, messages};
 }
 
-function upsertLatestToolActivity(state: ChatState, tool: string, update: Omit<Message, 'id'>): ChatState {
+function updateToolActivity(state: ChatState, turnId: string, toolId: string | undefined, update: Omit<Message, 'id'>): ChatState {
+  const tool = update.tool || 'tool';
+  if (toolId) return upsertActivity(state, {id: activityId(turnId, toolId, tool), ...update});
   const messages = [...state.messages];
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     if (messages[index].role === 'activity' && messages[index].tool === tool && messages[index].status === 'running') {
@@ -151,7 +153,7 @@ function upsertLatestToolActivity(state: ChatState, tool: string, update: Omit<M
 }
 
 function activityId(turnId: string, toolId: string | undefined, name: string) {
-  return `activity-${turnId}-${toolId || name}-${Date.now()}`;
+  return toolId ? `activity-${turnId}-${toolId}` : `activity-${turnId}-${name}-${Date.now()}`;
 }
 
 export function humanize(value: string) {

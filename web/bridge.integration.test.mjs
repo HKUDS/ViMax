@@ -1,6 +1,6 @@
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rm, symlink, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -29,9 +29,13 @@ beforeAll(async () => {
   await mkdir(path.join(root, '.vimax/logs'), {recursive: true});
   for (const id of ['alpha', 'beta']) await mkdir(path.join(root, '.working_dir', id), {recursive: true});
   await writeFile(path.join(root, '.working_dir/beta/clip.mp4'), Buffer.alloc(1024 * 1024, 7));
-  await writeFile(path.join(root, '.vimax/sessions.json'), JSON.stringify({sessions: {beta: {session_id: 'beta'}}}));
+  await writeFile(path.join(root, '.vimax/sessions.json'), JSON.stringify({sessions: {
+    alpha: {session_id: 'alpha', creation_mode: 'chat'}, beta: {session_id: 'beta'},
+    adaptive: {session_id: 'adaptive', creation_mode: 'adaptive'},
+    code: {session_id: 'code', creation_mode: 'experimental'},
+  }}));
   server = spawn(process.execPath, [path.join(here, 'server.mjs')], {env: {
-    ...process.env, VIMAX_WORKSPACE_ROOT: root, VIMAX_WEB_PORT: '0', VIMAX_WEB_HOST: '127.0.0.1',
+    ...process.env, VIMAX_WORKSPACE_ROOT: root, VIMAX_WEB_PORT: '0', VIMAX_WEB_HOST: '127.0.0.1', VIMAX_WEB_ORIGIN: '',
     VIMAX_AGENT_COMMAND: process.execPath, VIMAX_AGENT_ARGS: '', VIMAX_AGENT_ENTRY: path.join(here, 'test/controlled-agent.mjs'),
     VIMAX_PYTHON_CMD: process.env.VIMAX_PYTHON_CMD || 'python3',
   }, stdio: ['ignore', 'pipe', 'inherit']});
@@ -45,6 +49,19 @@ afterAll(async () => {
     await exited;
   }
   if (root) await rm(root, {recursive: true, force: true});
+});
+
+it('blocks reopening projects or using editing tools in another mode', async () => {
+  const request = (route, body) => fetch(base + '/api/' + route, {
+    method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body),
+  });
+  for (const sessionId of ['adaptive', 'code']) {
+    expect((await request('agent/start', {sessionId, mode: 'chat'})).status).toBe(409);
+    expect((await shotAction({sessionId, shot: 'script2video/shots/0', action: 'image'})).status).toBe(409);
+  }
+  for (const sessionId of ['alpha', 'beta', 'code']) {
+    expect((await request('adaptive', {sessionId, action: 'state'})).status).toBe(409);
+  }
 });
 
 it('keeps a live turn across reconnect, project inspection and interrupted media requests', async () => {
@@ -118,4 +135,59 @@ it('applies the shared skills preference to the next prompt, not to the precedin
   await expect.poll(async () => readFile(path.join(root,'.working_dir/beta/skills-flag'),'utf8').catch(()=>null)).toBe('true');
   expect(await readFile(path.join(root,'.working_dir/alpha/skills-flag'),'utf8')).toBe('false');
   expect((await set(false)).status).toBe(200);
+});
+
+it('accepts same-origin requests and rejects cross-origin mutations', async () => {
+  const local = {origin: new URL(base).origin, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json'};
+  expect((await fetch(base + '/api/skills', {method: 'PUT', headers: local, body: '{"enabled":false}'})).status).toBe(200);
+  const cross = {origin: 'https://evil.invalid'};
+  const crossSite = {'sec-fetch-site': 'cross-site'};
+  for (const headers of [cross, crossSite, {origin: 'null'}]) {
+    expect((await fetch(base + '/api/agent/start', {method: 'POST', headers, body: JSON.stringify({sessionId: 'beta'})})).status).toBe(403);
+    expect((await fetch(base + '/api/messages', {method: 'POST', headers, body: JSON.stringify({sessionId: 'beta', text: 'hi'})})).status).toBe(403);
+    expect((await fetch(base + '/api/agent/stop', {method: 'POST', headers, body: JSON.stringify({sessionId: 'beta'})})).status).toBe(403);
+    expect((await fetch(base + '/api/uploads?session=beta&name=x.txt', {method: 'POST', headers, body: 'hi'})).status).toBe(403);
+    expect((await fetch(base + '/api/config', {method: 'PUT', headers, body: JSON.stringify({sections: {}})})).status).toBe(403);
+    expect((await fetch(base + '/api/sessions?session=beta', {method: 'DELETE', headers})).status).toBe(403);
+  }
+});
+
+it('checks the configured HTTPS origin behind a proxy', async () => {
+  const origin = 'https://vimax.example.org';
+  const proxy = spawn(process.execPath, [path.join(here, 'server.mjs')], {env: {
+    ...process.env, VIMAX_WORKSPACE_ROOT: root, VIMAX_WEB_PORT: '0', VIMAX_WEB_HOST: '127.0.0.1', VIMAX_WEB_ORIGIN: origin,
+  }, stdio: ['ignore', 'pipe', 'inherit']});
+  try {
+    const [line] = await once(proxy.stdout, 'data');
+    const endpoint = String(line).trim().split(' ').at(-1) + '/api/skills';
+    const put = value => fetch(endpoint, {
+      method: 'PUT', headers: {origin: value, 'content-type': 'application/json'}, body: '{"enabled":false}',
+    });
+    expect((await put(origin)).status).toBe(200);
+    expect((await put(new URL(endpoint).origin)).status).toBe(403);
+  } finally {
+    const exited = once(proxy, 'exit');
+    proxy.kill();
+    await exited;
+  }
+});
+
+it('distinguishes missing artifacts from disallowed links', async () => {
+  expect((await fetch(base + '/api/artifact?session=beta&path=missing.mp4')).status).toBe(404);
+  await mkdir(path.join(root, 'configs'), {recursive: true});
+  const secret = path.join(root, 'configs/agent.local.yaml');
+  await writeFile(secret, 'llm:\n  api_key: sk-live-secret\n');
+  await symlink(secret, path.join(root, '.working_dir/beta/leak.yaml'));
+  expect((await fetch(base + '/api/artifact?session=beta&path=leak.yaml')).status).toBe(403);
+  expect((await fetch(base + '/api/artifact?session=beta&path=../../configs/agent.local.yaml')).status).toBe(403);
+});
+
+it('bounds declared and chunked JSON bodies and rejects malformed requests', async () => {
+  const body = (async function* () { yield 'x'.repeat(600_000); yield 'x'.repeat(500_000); })();
+  expect((await fetch(base + '/api/messages', {method: 'POST', body, duplex: 'half'})).status).toBe(413);
+  expect((await post('/api/messages', null)).status).toBe(400);
+
+  const huge = JSON.stringify({sessionId: 'beta', text: 'x'.repeat(1_050_000)});
+  expect((await fetch(base + '/api/messages', {method: 'POST', body: huge})).status).toBe(413);
+  expect((await fetch(base + '/api/messages', {method: 'POST', body: '{bad-json'})).status).toBe(400);
 });

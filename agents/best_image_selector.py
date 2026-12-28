@@ -3,7 +3,7 @@ import json
 from typing import List, Tuple
 from pydantic import BaseModel, Field, StrictInt
 from tenacity import retry, stop_after_attempt, wait_exponential
-from langchain.chat_models.base import BaseChatModel
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.exceptions import OutputParserException
 from utils.robust_json_parser import TrailingCommaTolerantPydanticOutputParser as PydanticOutputParser, strip_trailing_commas

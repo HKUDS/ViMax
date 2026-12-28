@@ -57,7 +57,8 @@ export function ResizablePanel({side, className, children, showGrip = true}: {
       onPointerDown={(e) => {
         if (e.button !== 0 || !e.isPrimary) return;
         e.preventDefault();
-        e.currentTarget.focus();
+        // Keep the composer focused and dismiss any previous keyboard focus on the grip.
+        e.currentTarget.blur();
         e.currentTarget.setPointerCapture(e.pointerId);
         drag.current = {x: e.clientX, start: size, last: size};
         setDragging(true);

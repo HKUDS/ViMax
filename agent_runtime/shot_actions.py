@@ -81,7 +81,7 @@ async def render(root, shot, kind, ratio, workspace):
             prompt = "\n".join(filter(None, (desc.get("motion_desc"), desc.get("audio_desc"))))
             if not prompt.strip():
                 raise ActionError("The shot has no motion or audio description.")
-            output = await _build_video_generator().generate_single_video(prompt=prompt, reference_image_paths=refs, aspect_ratio=ratio)
+            output = await _build_video_generator(workspace).generate_single_video(prompt=prompt, reference_image_paths=refs, aspect_ratio=ratio)
         else:
             visual = desc.get("ff_desc") or desc.get("visual_desc")
             if not visual:
@@ -104,7 +104,7 @@ async def render(root, shot, kind, ratio, workspace):
             notes = [desc.get("visual_desc"), text_prompt, visual]
             prompt = "\n".join([*(f"Image {i}: {label}" for i, (_, label) in enumerate(pairs)), *dict.fromkeys(filter(None, notes))])
             count = image_num_candidates(workspace)
-            generator = _build_image_generator()
+            generator = _build_image_generator(workspace)
             paths = [p for p, _ in pairs]
             if count == 1:
                 from tools.image_orientation import check_keyframe_shape, keyframe_options

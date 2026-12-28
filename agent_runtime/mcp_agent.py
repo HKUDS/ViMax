@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .config import llm_api_key
+from .config import llm_api_key, llm_base_url, llm_model
 from .llm import OpenAICompatibleLLM
 from .loop import AgentLoop
 from .mcp_jobs import MCPJobs, PIPELINES
@@ -94,7 +94,11 @@ async def run_agent_turn(jobs: MCPJobs, state: dict[str, Any], request: dict[str
     jobs.write(state)
     session = _ProjectSessionIndex(jobs.workspace, session_id)
     registry = _artifact_tools(jobs, session_id)
-    llm = OpenAICompatibleLLM(api_key=api_key)
+    llm = OpenAICompatibleLLM(
+        model=llm_model(jobs.workspace),
+        base_url=llm_base_url(jobs.workspace),
+        api_key=api_key,
+    )
     loop = AgentLoop(session, _DelegatedPrompt(jobs.workspace / "prompts", session, registry), registry, ToolExecutor(registry, session), llm)
     failed = False
     answer = ""

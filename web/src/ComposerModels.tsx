@@ -9,7 +9,8 @@ const fields = [
   {key: 'video', label: 'Video Model', Icon: Film},
 ] as const;
 
-export function ComposerModels({busy, ratio, ratioLocked, onRatio, onNewProject, experimental}: {
+export function ComposerModels({busy, ratio, ratioLocked, onRatio, onNewProject, experimental, onModelsChanged}: {
+  onModelsChanged?: () => void;
   experimental?: boolean;
   busy: boolean; ratio: string; ratioLocked: boolean; onRatio: (value: string) => void; onNewProject: () => void;
 }) {
@@ -38,6 +39,7 @@ export function ComposerModels({busy, ratio, ratioLocked, onRatio, onNewProject,
     </button>
     {open === 'models' && !busy && <ModelOptions experimental={experimental} onSaved={(c) => {
       if (!ratioLocked && !c.aspectRatios.includes(ratio)) onRatio(c.aspectRatios[0]);
+      onModelsChanged?.();
       close();
     }} />}
     <button type="button" ref={ratioTrigger} className="composer-model-trigger ratio-trigger" aria-expanded={open === 'ratio'}

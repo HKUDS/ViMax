@@ -30,5 +30,11 @@
   },
   "optionalDependencies": {
     "@earendil-works/pi-coding-agent": "1.10.0"
+  },
+  "overrides": {
+    "@earendil-works/pi-coding-agent@1.10.0": {
+      "minimatch": "11.0.13",
+      "semver": "7.8.6"
+    }
   }
 }

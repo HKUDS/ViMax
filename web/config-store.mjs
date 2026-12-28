@@ -1,4 +1,4 @@
-import {readFile, rename, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, rename, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {parse, stringify} from 'yaml';
 import {appRoot, frameFormats as formats} from './server-lib.mjs';
@@ -35,6 +35,7 @@ export async function saveAgentConfig(repoRoot, input) {
     payload[section] = current;
   }
   const temporaryPath = `${configPath}.${process.pid}.tmp`;
+  await mkdir(path.dirname(configPath), {recursive: true, mode: 0o700});
   await writeFile(temporaryPath, stringify(payload, {lineWidth: 0}), {mode: 0o600});
   await rename(temporaryPath, configPath);
   return publicConfig(payload);
@@ -79,18 +80,18 @@ function publicConfig(payload) {
 
 // Presets are scoped to the existing endpoint; selecting a model never moves a key.
 const MODEL_PRESETS = {
-  'yunwu.ai': {llm: ['gpt-5.5', 'gpt-4o'], image: ['gemini-3.1-flash-image-preview', 'gemini-2.5-flash-image'], video: ['veo3.1-fast']},
+  'yunwu.ai': {llm: ['gpt-6.3-astra', 'gpt-5.5', 'gpt-4o'], image: ['gemini-3.1-flash-image-preview', 'gemini-2.5-flash-image'], video: ['veo3.1-fast']},
   'openrouter.ai': {
-    llm: ['openai/gpt-4o', 'google/gemini-2.5-flash', 'minimax/minimax-m4', 'deepseek/deepseek-v4.1-flash-1214'],
-    image: ['openai/gpt-image-2', 'google/gemini-nano-banana-3', 'black-forest-labs/flux.2-klein-4b'],
+    llm: ['openai/gpt-6.3-astra', 'openai/gpt-4o', 'google/gemini-2.5-flash', 'minimax/minimax-m4', 'deepseek/deepseek-v4.1-flash-1214'],
+    image: ['openai/gpt-image-2', 'google/gemini-nano-banana-3', 'bytedance-seed/seedream-5-5', 'black-forest-labs/flux.2-klein-4b'],
     video: ['google/veo-3.1-lite', 'bytedance/seedance-2.0-fast', 'minimax/hailuo-3-max', 'alibaba/happywan'],
   },
   'generativelanguage.googleapis.com': {llm: ['gemini-2.5-flash', 'gemini-2.5-pro'], image: ['gemini-2.5-flash-image'], video: ['gemini-omni-1.2-flash', 'veo-3.1-fast-generate-preview']},
-  'api.openai.com': {llm: ['gpt-5.5', 'gpt-4o']},
+  'api.openai.com': {llm: ['gpt-6.3-astra', 'gpt-5.5', 'gpt-4o']},
   'api.minimax.io': {llm: ['MiniMax-M3', 'MiniMax-M2.7', 'MiniMax-M2.7-highspeed']},
 };
 const MODEL_DEFAULTS = {
-  llm: ['gpt-5.5', 'https://yunwu.ai'],
+  llm: ['gpt-6.3-astra', 'https://yunwu.ai'],
   image: ['gemini-3.1-flash-image-preview', 'https://yunwu.ai'],
   video: ['veo3.1-fast', 'https://openrouter.ai'],
 };
@@ -100,10 +101,11 @@ function composerModels(sections) {
   for (const [kind, [fallbackModel, fallbackUrl]] of Object.entries(MODEL_DEFAULTS)) {
     const prefix = 'VIMAX_' + kind.toUpperCase();
     const override = process.env[prefix + '_MODEL'];
-    const current = override || sections[kind].model || fallbackModel;
     const base = process.env[prefix + '_BASE_URL'] || sections[kind].base_url || fallbackUrl;
     let host;
     try { host = new URL(base).hostname; } catch { /* custom endpoint without presets */ }
+    const current = override || sections[kind].model ||
+      (kind === 'llm' && host === 'openrouter.ai' ? 'openai/' + fallbackModel : fallbackModel);
     models[kind] = {current, locked: Boolean(override), choices: [...new Set([current, ...(MODEL_PRESETS[host]?.[kind] || [])])]};
   }
   return models;

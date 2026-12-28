@@ -9,6 +9,8 @@ from uuid import uuid4
 
 from openai import APIConnectionError, APITimeoutError, AsyncOpenAI
 
+from utils.text import sanitize_error_text
+
 from .config import llm_api_key, llm_base_url, llm_model
 from .models import ToolCall
 
@@ -44,7 +46,8 @@ class OpenAICompatibleLLM:
     def __init__(self, model: str | None = None, base_url: str | None = None, api_key: str | None = None) -> None:
         self.model = model or llm_model()
         self.base_url = base_url or llm_base_url()
-        self.api_key = api_key or llm_api_key()
+        # An explicitly empty workspace key must not inherit the launch directory's key.
+        self.api_key = llm_api_key() if api_key is None else api_key
         if not self.api_key:
             raise RuntimeError("VIMAX_LLM_API_KEY is required for the agent LLM client")
         self.client = AsyncOpenAI(api_key=self.api_key, base_url=self.base_url, timeout=LLM_REQUEST_TIMEOUT_SECONDS)
@@ -76,7 +79,7 @@ class OpenAICompatibleLLM:
                 if isinstance(exc, LLMResponseShapeError) or attempt == LLM_MAX_ATTEMPTS - 1 or not _is_retryable_llm_error(exc):
                     raise
                 delay = LLM_RETRY_BACKOFF_SECONDS[min(attempt, len(LLM_RETRY_BACKOFF_SECONDS) - 1)]
-                logging.warning("LLM call failed (%s); retrying in %.1fs (attempt %d/%d)", exc, delay, attempt + 1, LLM_MAX_ATTEMPTS)
+                logging.warning("LLM call failed (%s); retrying in %.1fs (attempt %d/%d)", sanitize_error_text(exc), delay, attempt + 1, LLM_MAX_ATTEMPTS)
                 await asyncio.sleep(delay)
 
     async def _create_completion(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None, tool_choice: str | None) -> Any:

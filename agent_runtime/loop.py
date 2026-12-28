@@ -6,6 +6,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, AsyncIterator
 
+from utils.text import sanitize_error_text
+
+from .config import llm_api_key, llm_base_url, llm_model
 from .context_compactor import ContextCompactor, CompactionResult
 from .llm import OpenAICompatibleLLM
 from .models import ToolCall, ToolResult, TurnControl
@@ -86,7 +89,7 @@ class AgentLoop:
                 assistant = await self.llm.complete(runtime_messages, tools=tool_schemas)
             except Exception as exc:
                 status = "failed"
-                final_text = f"Agent LLM request failed: {exc}"
+                final_text = f"Agent LLM request failed: {sanitize_error_text(exc)}"
                 transitions.append(_transition("sampling_assistant", "finalizing_answer", "llm_sampling_failed"))
                 yield {"type": "error", "turn_id": control.turn_id, "message": final_text, "metadata": {"error_type": "llm_sampling_failed"}}
                 break
@@ -110,9 +113,16 @@ class AgentLoop:
             tool_round += 1
             yield {"type": "status", "turn_id": control.turn_id, "phase": "executing_tools", "message": f"Running tools (round {tool_round})"}
             replay = {"role": "assistant", "content": assistant.text or "", "tool_calls": [_openai_tool_call(call) for call in assistant.tool_calls]}
-            if getattr(self.llm, "model", None) == "minimax/minimax-m4" and assistant.raw_message.get("reasoning_details"):
-                # OpenRouter continuation metadata belongs only in the in-flight tool exchange.
+            # Keep provider-specific continuation data in this tool exchange, not in chat history.
+            model = getattr(self.llm, "model", None)
+            if model == "minimax/minimax-m4" and assistant.raw_message.get("reasoning_details"):
                 replay["reasoning_details"] = assistant.raw_message["reasoning_details"]
+            elif (
+                model in ("MiniMax-M4", "MiniMax-M4-Highspeed")
+                and str(getattr(self.llm, "base_url", "")).rstrip("/") in ("https://api.minimax.io/v1", "https://api-us.minimax.io/v1")
+                and assistant.raw_message.get("reasoning_content")
+            ):
+                replay["reasoning_content"] = assistant.raw_message["reasoning_content"]
             runtime_messages.append(replay)
             round_results: list[ToolResult] = []
             round_model_content: list[dict[str, Any]] = []
@@ -218,5 +228,9 @@ def build_runtime(workspace_root: str | Path = ".", llm: Any | None = None, adap
     registry = build_builtin_registry(root, session_index, specs)
     executor = ToolExecutor(registry, session_index)
     prompt_builder = PromptBuilder(root / "prompts", session_index, registry)
-    resolved_llm = llm or OpenAICompatibleLLM()
+    resolved_llm = llm or OpenAICompatibleLLM(
+        model=llm_model(root),
+        base_url=llm_base_url(root),
+        api_key=llm_api_key(root),
+    )
     return AgentLoop(session_index, prompt_builder, registry, executor, resolved_llm, ContextCompactor(resolved_llm))

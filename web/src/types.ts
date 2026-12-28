@@ -1,4 +1,5 @@
 export type SessionSummary = {
+  creationMode: 'chat' | 'adaptive' | 'experimental';
   aspectRatio: string;
   sessionId: string;
   projectName: string;
@@ -61,7 +62,7 @@ export type AgentEvent = {
   shotAction?: {shot: string; action: 'edit' | 'video' | 'image'} | null;
   id?: string;
   messages?: Message[];
-  live?: {text: string; mode?: 'chat' | 'experimental'; turnId?: string; events: AgentEvent[]; generating?: string[]} | null;
+  live?: {text: string; mode?: 'chat' | 'experimental' | 'adaptive'; turnId?: string; events: AgentEvent[]; generating?: string[]} | null;
   generating?: string[];
   type?: string;
   turn_id?: string;
@@ -77,7 +78,7 @@ export type AgentEvent = {
   sessions?: SessionSummary[];
   tool?: {id?: string; name?: string; requested_name?: string};
   progress?: {stage?: string; message?: string; metadata?: Record<string, unknown>};
-  tool_result?: {name?: string; ok?: boolean; content?: string; metadata?: Record<string, unknown>};
+  tool_result?: {id?: string; name?: string; ok?: boolean; content?: string; metadata?: Record<string, unknown>};
   session?: {
     active_session_id?: string;
     session?: {

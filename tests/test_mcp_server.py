@@ -77,7 +77,7 @@ class TestMCPServer(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.workspace = Path(temporary.name)
+        self.workspace = Path(temporary.name).resolve()
         self.params = StdioServerParameters(
             command=sys.executable,
             args=[str(Path(__file__).resolve())],

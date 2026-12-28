@@ -146,6 +146,15 @@ class MainAgentCliTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session_index.activated, "new-1")
         self.assertEqual(runtime.inputs, ["hello"])
 
+    async def test_web_chat_project_records_its_mode(self):
+        from agent_runtime.session_index import SessionIndex
+        with tempfile.TemporaryDirectory() as tmp:
+            index = SessionIndex(tmp)
+            code, _, _, _ = await self.run_cli(
+                ["--new-session", "--web-bridge", "--jsonl", "--once", "hello"], session_index=index)
+            self.assertEqual(code, 0)
+            self.assertEqual(index.active()["creation_mode"], "chat")
+
     async def test_named_new_session_passes_project_name(self):
         runtime = FakeRuntime()
         session_index = FakeSessionIndex()

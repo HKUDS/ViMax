@@ -91,6 +91,26 @@ class OpenRouterImageGeneratorTests(unittest.IsolatedAsyncioTestCase):
                 await generator.generate_single_image("portrait", resolution="3K")
             post.assert_awaited_once()
 
+    async def test_seedream_uses_native_image_parameters(self):
+        generator = ImageGeneratorOpenRouterAPI("test", model="bytedance-seed/seedream-5-5")
+        post = AsyncMock(return_value=(200, {"data": [{"b64_json": _encoded_png()}]}))
+        with patch("tools.image_generator_openrouter_api._post_json", post), \
+             patch("tools.image_generator_openrouter_api.image_path_to_b64", side_effect=lambda path, **_: path):
+            await generator.generate_single_image("racing car", aspect_ratio="16:9")
+            payload = post.await_args.kwargs["payload"]
+            self.assertEqual((payload["resolution"], payload["output_format"]), ("1K", "png"))
+            self.assertNotIn("quality", payload)
+            self.assertNotIn("output_compression", payload)
+            await generator.generate_single_image("race", ["track.png", "car.png"], resolution="1.5K")
+            edit = post.await_args.kwargs["payload"]
+            self.assertEqual(edit["resolution"], "1.5K")
+            self.assertEqual([r["image_url"]["url"] for r in edit["input_references"]], ["track.png", "car.png"])
+            with self.assertRaisesRegex(ValueError, "10 reference"):
+                await generator.generate_single_image("race", ["test.png"] * 11)
+            with self.assertRaisesRegex(ValueError, "resolution"):
+                await generator.generate_single_image("race", resolution="4K")
+            self.assertEqual(post.await_count, 2)
+
     async def test_non_retryable_client_error_is_not_repeated(self):
         post = AsyncMock(return_value=(400, {"error": {"message": "bad request"}}))
         generator = ImageGeneratorOpenRouterAPI(api_key="secret")
