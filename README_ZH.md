@@ -43,7 +43,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## 动态
 
-- **2026-12-28** 修复直连 **MiniMax M4** 时多轮工具调用丢失上下文的问题。（[PR #109](https://github.com/HKUDS/ViMax/pull/109)）
+- **2026-12-28** 修复直连 **MiniMax M4** 时多轮工具调用丢失上下文的问题（[#109](https://github.com/HKUDS/ViMax/pull/109)），加强 Web UI 文件访问与请求校验（[#112](https://github.com/HKUDS/ViMax/pull/112)），修复工作区配置读取问题并对错误信息中的密钥脱敏（[#120](https://github.com/HKUDS/ViMax/pull/120)）。
 - **2026-12-25** [**Adaptive Mode**](web/README.md#adaptive-mode) 现在可以按需调用 ViMax 的故事规划、机位设计和关键帧筛选工具，并行渲染相互独立的镜头。[Web UI](#web-ui) 中的三种模式各自保留项目和会话，点击对话左侧的时间线即可跳回任意一轮。
 - **2026-12-24** **ViMax 1.5.0** 推出 [**Adaptive Mode**](web/README.md#adaptive-mode)，成为 Web UI 新项目的默认创作模式。通用 Coding Agent 根据创作意图、视觉质量与预算，自主组合代码渲染、图像生成和视频扩散。支持 `@` 素材引用、多镜头联合生成，以及逐镜锁定与局部修改。
 - **2026-12-23** **Web UI** 在项目文件超过 400 个时仍可编辑和重新生成分镜。（[PR #101](https://github.com/HKUDS/ViMax/pull/101)）

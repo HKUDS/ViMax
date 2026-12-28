@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from time import time
 from typing import Any, Callable
+
+from utils.text import redact_credentials, sanitize_error_text
 
 from .models import ToolCall, ToolResult, TurnControl
 from .tools import ToolRegistry, ToolRuntimeContext
@@ -42,5 +44,12 @@ class ToolExecutor:
             result = await self.registry.execute(canonical_name, arguments, runtime=runtime)
         finished_at = time()
         telemetry = {"duration_ms": int((finished_at - started_at) * 1000), "requested_name": requested_name, "canonical_name": canonical_name, "result_ok": result.ok}
-        self.session_index.append_log("tool_calls", {"turn_id": control.turn_id, "tool": canonical_name, "arguments_preview": str(before)[:500], "ok": result.ok, "content_preview": result.content[:500], **telemetry})
+        # The same result goes to the client, the model and the session history.
+        if not result.ok:
+            result = replace(result, content=sanitize_error_text(result.content), metadata=redact_credentials(result.metadata))
+        self.session_index.append_log("tool_calls", {
+            "turn_id": control.turn_id, "tool": canonical_name, "ok": result.ok,
+            "arguments_preview": str(redact_credentials(before))[:500],
+            "content_preview": sanitize_error_text(result.content[:500]), **telemetry,
+        })
         return ToolExecutionRecord(requested_name, canonical_name, before, deepcopy(arguments), result, started_at, finished_at, telemetry)
