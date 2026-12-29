@@ -75,7 +75,6 @@ def snapshot(root, state):
 
 def refresh_assets(root, state):
     """No UI listing limit. Track renames by file identity, never by display name."""
-    assets = state["assets"]
     # Active shot paths are replaceable aliases. Reference the immutable media instead.
     aliases = {f"adaptive/{key}/{name}" for key in state["selected"] for name in ("video.mp4", "preview.png")}
     originals = {}
@@ -88,10 +87,7 @@ def refresh_assets(root, state):
             title = f"Scene {int(scene[6:])+1} · Shot {int(shot)+1} · Take {i}"
             originals[base + part["file"]] = title
             originals[base + Path(part["file"]).with_suffix(".png").name] = title + " still"
-    by_path = {v["path"]: v for v in assets.values()}
-    by_inode = {tuple(v["inode"]): v for v in assets.values()}
-    for a in assets.values():
-        a["missing"] = True
+    found = {}
     for parent, folders, files in os.walk(root):
         folders[:] = [x for x in folders if not x.startswith(".") and not (Path(parent) / x).is_symlink()]
         for name in files:
@@ -104,16 +100,7 @@ def refresh_assets(root, state):
                 continue
             stat = path.stat()
             inode = (stat.st_dev, stat.st_ino)
-            a = by_inode.get(inode)
-            if not a or (a["path"] != rel and (root / a["path"]).exists()):
-                a = by_path.get(rel)
             stamp = [*inode, stat.st_mtime_ns, stat.st_size]
-            if not a or not a["missing"]:
-                key = uid()
-                a = assets[key] = {"asset_id": key, "version": 0}
-            if a.get("stamp") != stamp:
-                a["version"] += 1
-                a["stamp"] = stamp
             title = path.stem
             if name in ("source.mp4", "video.mp4", "first_frame.png", "preview.png", "portrait.png"):
                 title = " / ".join(rel.split("/")[-4:-1]) + " · " + title
@@ -121,8 +108,51 @@ def refresh_assets(root, state):
             if not thumb.exists() and kind == "video" and rel in originals:
                 thumb = path.with_suffix(".png")
             preview = thumb.relative_to(root).as_posix() if thumb.is_file() and thumb.resolve() == thumb else None
-            a.update(name=originals.get(rel, title), path=rel, type=kind, inode=inode, missing=False,
-                     size=stat.st_size, thumbnail=preview)
+            found[rel] = dict(name=originals.get(rel, title), path=rel, type=kind, inode=inode, stamp=stamp,
+                              missing=False, size=stat.st_size, thumbnail=preview)
+
+    _reconcile_assets(state["assets"], found)
+
+
+def _reconcile_assets(assets, found):
+    def match(previous, identity):
+        if not found or not previous:
+            return previous
+        candidates = {}
+        for entry in found.values():
+            candidates.setdefault(identity(entry), []).append(entry)
+        unmatched = []
+        for asset in previous:
+            matches = candidates.get(identity(asset))
+            if not matches:
+                unmatched.append(asset)
+                continue
+            entry = matches.pop()
+            if asset.get("stamp") != entry["stamp"]:
+                asset["version"] += 1
+            asset.update(entry)
+            del found[entry["path"]]
+        return unmatched
+
+    def match_files(previous):
+        # Hard links share an inode. Prefer unchanged paths, then filenames
+        # that survived a directory rename, before matching by inode alone.
+        previous = match(previous, lambda a: (*a["inode"], a["path"]))
+        previous = match(previous, lambda a: (*a["inode"], Path(a["path"]).name))
+        return match(previous, lambda a: tuple(a["inode"]))
+
+    # A missing hard link must not take a live asset's ID when it moves.
+    live = [a for a in assets.values() if not a.get("missing")]
+    missing = [a for a in assets.values() if a.get("missing")]
+    unmatched = match_files(live)
+    unmatched.extend(match_files(missing))
+
+    # Only reuse IDs by path for replacements left after tracking moves.
+    for asset in match(unmatched, lambda a: a["path"]):
+        asset["missing"] = True
+    for entry in found.values():
+        key = uid()
+        assets[key] = dict(entry, asset_id=key, version=1)
 
 
 def public_asset(a):
