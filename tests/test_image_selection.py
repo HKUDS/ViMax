@@ -326,7 +326,7 @@ class ImageSelectionIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     (scene / "shots" / "0" / "shot_description.json").write_text("{}", encoding="utf-8")
                     if workflow == "idea2video":
                         (root / "story.txt").write_text("story", encoding="utf-8")
-                        (root / "script.json").write_text("[]", encoding="utf-8")
+                        (root / "script.json").write_text('["Scene one"]', encoding="utf-8")
                     else:
                         (root / "script.txt").write_text("script", encoding="utf-8")
                     adapter = ViMaxAdapters(workspace, index)

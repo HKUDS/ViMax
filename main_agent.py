@@ -187,7 +187,9 @@ async def amain(argv: list[str] | None = None) -> int:
         try:
             session_index = load_session_index()
             if args.new_session:
-                if args.new_session_name:
+                if args.web_bridge:
+                    session_index.create(project_name=args.new_session_name, creation_mode="chat")
+                elif args.new_session_name:
                     session_index.create(project_name=args.new_session_name)
                 else:
                     session_index.create()

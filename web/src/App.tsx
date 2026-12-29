@@ -11,10 +11,8 @@ import {
   Folder,
   FolderPlus,
   Image as ImageIcon,
-  Menu,
   Moon,
-  PanelLeftClose,
-  PanelLeftOpen,
+  PanelLeft,
   PanelRight,
   Plus,
   Save,
@@ -31,17 +29,21 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {deleteSession, getAgentConfig, getArtifacts, getSessions, saveAgentConfig, sendMessage, startAgent, stopAgent, subscribeToEvents, uploadWorkspaceFile} from './api';
 import {ProjectArtifactsPanel} from './ArtifactViews';
+import {AdaptiveEditor, ReferenceAccess, useAdaptive, usePicker} from './Adaptive';
 import {ShotActions} from './ShotControls';
 import {runShotAction, type CreationMode} from './api';
 import {ComposerModels} from './ComposerModels';
 import {ComposerSkills} from './ComposerSkills';
 import {ResizablePanel} from './ResizablePanel';
+import {TurnRail} from './TurnRail';
 import {applyAgentEvent, composeAgentPrompt, createChatState, humanize} from './events';
 import {matchingSlashCommands, shouldShowSlashCommands, type SlashCommandMatch} from './slashCommands';
 import {applyTheme, resolveTheme, THEME_STORAGE_KEY, type Theme} from './theme';
+import {initialProject, projectForMode} from './projects';
 import type {AgentConfig, Artifact, ChatState, ConfigSection, Message, SessionSummary, WorkspaceUpload} from './types';
 
 const CONTEXT_TARGET = 160_000;
+const EMPTY_ARTIFACTS = {artifacts: [] as Artifact[], ratioLocked: false};
 
 type WorkspaceView = 'workspace' | 'settings';
 
@@ -49,10 +51,14 @@ export default function App() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [selectedSessionId, setSelectedSessionId] = useState('');
   const [chat, setChat] = useState<ChatState>(() => createChatState());
-  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [{artifacts, ratioLocked}, setArtifacts] = useState(EMPTY_ARTIFACTS);
   const [shotAction, setShotAction] = useState<{shot: string; action: string} | null>(null);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('workspace');
-  const [mode, setMode] = useState<CreationMode>('chat');
+  const [mode, setMode] = useState<CreationMode>('adaptive');
+  const adaptive = mode === 'adaptive';
+  const modeRef = useRef<CreationMode>('adaptive');
+  const lastProjects = useRef<Partial<Record<CreationMode, string>>>({});
+  const initialized = useRef(false);
   const experimental = mode === 'experimental';
   const [connecting, setConnecting] = useState(false);
   const selectedRef = useRef('');
@@ -66,8 +72,8 @@ export default function App() {
   const [draft, setDraft] = useState('');
   const [draftRatio, setDraftRatio] = useState<string>();
   const storedRatio = sessions.find((s) => s.sessionId === selectedSessionId)?.aspectRatio || '16:9';
-  const ratioLocked = artifacts.some((a) => /^(idea2video|script2video|novel2video)\//.test(a.path) && a.kind !== 'document');
   const [workspaceUploads, setWorkspaceUploads] = useState<WorkspaceUpload[]>([]);
+  const drafts = useRef(new Map<string, {text: string; ratio?: string; files: WorkspaceUpload[]}>());
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [newProjectOpen, setNewProjectOpen] = useState(false);
@@ -77,6 +83,8 @@ export default function App() {
   const [pendingDelete, setPendingDelete] = useState<SessionSummary>();
   const [deleting, setDeleting] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const filesAwaitingProject = useRef<File[]>([]);
@@ -84,11 +92,12 @@ export default function App() {
   const slashMatches = useMemo(() => matchingSlashCommands(draft), [draft]);
   const showSlashCommands = !experimental && shouldShowSlashCommands(draft, chat.busy);
 
-  function chooseMode(next: CreationMode, id = selectedSessionId) {
-    setMode(next);
-    setLoadError('');
-    try { window.localStorage.setItem('vimax.mode.' + id, next); } catch { /* private browsing */ }
-  }
+  useEffect(() => {
+    const key = mode + ':' + selectedSessionId;
+    if (draft || draftRatio || workspaceUploads.length) {
+      drafts.current.set(key, {text: draft, ratio: draftRatio, files: workspaceUploads});
+    } else drafts.current.delete(key);
+  }, [mode, selectedSessionId, draft, draftRatio, workspaceUploads]);
 
   useEffect(() => {
     applyTheme(theme);
@@ -110,44 +119,73 @@ export default function App() {
     const request = ++artifactRequest.current;
     try {
       const payload = await getArtifacts(sessionId);
-      if (request === artifactRequest.current && selectedRef.current === sessionId) setArtifacts(payload.artifacts);
+      if (request === artifactRequest.current && selectedRef.current === sessionId) setArtifacts(payload);
     } catch (error) {
       if (request === artifactRequest.current && selectedRef.current === sessionId) setLoadError(String(error));
     }
   }, []);
 
-  const selectProject = useCallback((id: string) => {
-    if (selectedRef.current === id) return;
+  const editor = useAdaptive(selectedSessionId, adaptive, artifacts, chat.busy, refreshArtifacts, setLoadError, text => {
+    setDraft(text);
+    setPanelPreference(window.matchMedia('(min-width: 1041px)').matches);
+    textareaRef.current?.focus();
+  });
+  const picker = usePicker(editor, adaptive && !chat.busy && !showSlashCommands, draft, setDraft, textareaRef);
+
+  const selectProject = useCallback((id: string, next: CreationMode) => {
+    if (initialized.current && selectedRef.current === id && modeRef.current === next) return;
+    const fromBlank = initialized.current && !selectedRef.current && modeRef.current === next && id;
+    initialized.current = true;
+    modeRef.current = next;
+    lastProjects.current[next] = id;
     selectedRef.current = id;
+    followLatest.current = true;
     ++artifactRequest.current;
-    try { window.sessionStorage.setItem('vimax.project', id); } catch { /* storage unavailable */ }
+    try {
+      sessionStorage.setItem('vimax.activeMode', next);
+      sessionStorage.setItem('vimax.project.' + next, id);
+    } catch { /* storage unavailable */ }
+    setMode(next);
     setSelectedSessionId(id);
-    try { setMode(window.localStorage.getItem('vimax.mode.' + id) === 'experimental' ? 'experimental' : 'chat'); }
-    catch { setMode('chat'); }
-    setDraftRatio(undefined);
-    setArtifacts([]);
+    const saved = drafts.current.get(next + ':' + (fromBlank ? '' : id));
+    if (fromBlank) drafts.current.delete(next + ':');
+    setDraft(saved?.text ?? '');
+    setDraftRatio(saved?.ratio);
+    setWorkspaceUploads(saved?.files ?? []);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    setArtifacts(EMPTY_ARTIFACTS);
     setShotAction(null);
     setChat(createChatState());
     setLoadError('');
   }, []);
 
+  function chooseMode(next: CreationMode) {
+    let preferred = lastProjects.current[next];
+    try { preferred ??= sessionStorage.getItem('vimax.project.' + next) ?? ''; } catch { /* use in-memory selection */ }
+    selectProject(projectForMode(sessions, next, preferred), next);
+  }
+
+  const updateProjects = useCallback((list: SessionSummary[], deletedId?: string) => {
+    setSessions(list);
+    if (!deletedId) return;
+    const current = modeRef.current;
+    drafts.current.delete(current + ':' + deletedId);
+    if (deletedId === selectedRef.current) selectProject(projectForMode(list, current), current);
+  }, [selectProject]);
+
   useEffect(() => {
-    // On a new browser, reopen a code-only project in the viewer that produced it.
-    if (!selectedSessionId || chat.busy || connecting || experimental ||
-        !artifacts.some(f => f.path.startsWith('experimental/')) ||
-        artifacts.some(f => /^(idea2video|script2video|novel2video)\//.test(f.path))) return;
-    try {
-      if (!window.localStorage.getItem('vimax.mode.' + selectedSessionId)) setMode('experimental');
-    } catch { /* Respect the current mode when storage is unavailable. */ }
-  }, [artifacts, selectedSessionId, chat.busy, connecting, experimental]);
+    if (!ratioLocked || !draftRatio || chat.busy) return;
+    // Media may arrive after a draft choice, or a stopped turn may have saved it without a session event.
+    setDraftRatio(undefined);
+    if (draftRatio !== storedRatio) void refreshSessions().catch((error) => setLoadError(String(error)));
+  }, [ratioLocked, draftRatio, storedRatio, chat.busy, refreshSessions]);
 
   useEffect(() => {
     let cancelled = false;
     void refreshSessions().then((state) => {
-      if (cancelled || selectedRef.current) return;
-      let saved = '';
-      try { saved = window.sessionStorage.getItem('vimax.project') || ''; } catch { /* storage unavailable */ }
-      selectProject(state.sessions.some((s) => s.sessionId === saved) ? saved : state.activeSessionId);
+      if (cancelled || initialized.current) return;
+      const initial = initialProject(state.sessions, state.activeSessionId);
+      selectProject(initial.id, initial.mode);
     }).catch((error) => { if (!cancelled) setLoadError(String(error)); });
     return () => { cancelled = true; };
   }, [refreshSessions, selectProject]);
@@ -157,24 +195,27 @@ export default function App() {
     return subscribeToEvents(selectedSessionId, (event) => {
       if (selectedRef.current !== selectedSessionId) return;
       if (event.type === 'shot_action' || event.type === 'workspace_snapshot') {
-        if (event.live?.mode) setMode(event.live.mode);
+        if (event.live?.mode && event.live.mode !== mode) return;
         setShotAction(event.shotAction ?? null);
         if (!event.shotAction) void refreshArtifacts(selectedSessionId);
         if (event.type === 'shot_action') return;
       }
       if (event.type === 'sessions_changed') {
-        setSessions(event.sessions || []);
-        if (event.deletedSessionId === selectedSessionId) selectProject(event.activeSessionId || '');
+        updateProjects(event.sessions || [], event.deletedSessionId);
         return;
       }
       if (event.type === 'session' && event.session?.active_session_id && event.session.active_session_id !== selectedSessionId) {
-        selectProject(event.session.active_session_id);
+        const id = event.session.active_session_id;
+        void refreshSessions().then(({sessions}) => {
+          if (selectedRef.current === selectedSessionId && modeRef.current === mode &&
+              sessions.some(s => s.sessionId === id && s.creationMode === mode)) selectProject(id, mode);
+        }).catch(error => { if (selectedRef.current === selectedSessionId) setLoadError(String(error)); });
         return;
       }
       if (event.type === 'session' || event.type === 'done') void refreshArtifacts(selectedSessionId);
       setChat((state) => applyAgentEvent(state, event));
     }, () => undefined);
-  }, [refreshArtifacts, selectProject, selectedSessionId]);
+  }, [refreshArtifacts, refreshSessions, selectProject, selectedSessionId, mode, updateProjects]);
 
   useEffect(() => {
     if (!selectedSessionId) return;
@@ -184,11 +225,25 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [refreshArtifacts, chat.busy, selectedSessionId, workspaceView]);
 
+  const hasConversation = chat.messages.length > 0 || chat.busy;
+  useEffect(() => {
+    const box = scrollRef.current;
+    const composer = composerRef.current;
+    if (!box || !composer || !hasConversation) return;
+    const fit = () => {
+      box.parentElement?.style.setProperty('--composer-clearance', composer.offsetHeight + 'px');
+      if (followLatest.current) box.scrollTop = box.scrollHeight;
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(composer);
+    fit();
+    return () => observer.disconnect();
+  }, [hasConversation, workspaceView]);
+
   useEffect(() => {
     const element = scrollRef.current;
-    if (!element) return;
-    element.scrollTo({top: element.scrollHeight, behavior: chat.busy ? 'smooth' : 'auto'});
-  }, [chat.messages, chat.busy]);
+    if (element && followLatest.current) element.scrollTop = element.scrollHeight;
+  }, [chat.messages, workspaceView]);
 
   useEffect(() => {
     const textarea = textareaRef.current;
@@ -197,13 +252,9 @@ export default function App() {
     textarea.style.height = `${Math.min(168, Math.max(28, textarea.scrollHeight))}px`;
   }, [draft]);
 
-  useEffect(() => {
-    setWorkspaceUploads([]);
-    if (fileInputRef.current) fileInputRef.current.value = '';
-  }, [selectedSessionId]);
-
   function openSession(sessionId: string) {
-    selectProject(sessionId);
+    selectProject(sessionId, mode);
+    setWorkspaceView('workspace');
     setMobileSidebarOpen(false);
   }
 
@@ -222,8 +273,7 @@ export default function App() {
     setMobileSidebarOpen(false);
     try {
       const {sessionId} = await startAgent({newSession: true, projectName, mode});
-      selectProject(sessionId);
-      chooseMode(mode, sessionId);
+      selectProject(sessionId, mode);
       await refreshSessions();
       setWorkspaceView('workspace');
       setNewProjectOpen(false);
@@ -241,8 +291,10 @@ export default function App() {
 
   async function submit() {
     const text = draft.trim();
-    if (!text || (chat.busy && !chat.turnId) || uploadingFiles || submitting.current) return;
+    if (!text || (chat.busy && !chat.turnId) || uploadingFiles || submitting.current || editor.saving) return;
+    if (adaptive && editor.missing) return;
     submitting.current = true;
+    followLatest.current = true;
     setConnecting(true);
     const before = selectedRef.current;
     let target = before;
@@ -252,15 +304,16 @@ export default function App() {
       if (selectedRef.current !== before) return;
       target = sessionId;
       if (!before) {
-        selectProject(sessionId);
-        chooseMode(mode, sessionId);
+        selectProject(sessionId, mode);
         await refreshSessions();
       }
       const outbound = composeAgentPrompt(text, workspaceUploads.map((file) => file.path));
-      await sendMessage(sessionId, outbound, text, chat.busy ? chat.turnId : undefined, chat.busy ? undefined : draftRatio, mode);
+      await sendMessage(sessionId, outbound, text, chat.busy ? chat.turnId : undefined, chat.busy || ratioLocked ? undefined : draftRatio,
+        mode, adaptive && !chat.busy ? editor.policy : undefined);
       if (!before && selectedRef.current === target) setDraftRatio(draftRatio);
       if (selectedRef.current === target) {
         setDraft((current) => current.trim() === text ? '' : current);
+        editor.reset();
         setWorkspaceUploads([]);
       }
     } catch (error) {
@@ -309,16 +362,12 @@ export default function App() {
   async function confirmDelete() {
     if (!pendingDelete || deleting) return;
     const sessionId = pendingDelete.sessionId;
-    const deletingSelected = sessionId === selectedSessionId;
     setDeleting(true);
     setLoadError('');
     try {
       const state = await deleteSession(sessionId);
-      setSessions(state.sessions);
+      updateProjects(state.sessions, sessionId);
       setPendingDelete(undefined);
-      if (deletingSelected) {
-        selectProject(state.activeSessionId || '');
-      }
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -327,14 +376,19 @@ export default function App() {
   }
 
   const contextPercent = Math.min(100, Math.round((chat.promptTokens / CONTEXT_TARGET) * 100));
-  const hasConversation = chat.messages.length > 0 || chat.busy;
+  const openNavigation = (
+    <>
+      <SidebarToggle mobile onClick={() => setMobileSidebarOpen(true)} />
+      {!sidebarOpen && <SidebarToggle onClick={() => setSidebarOpen(true)} />}
+    </>
+  );
 
   return (
     <div className="app-shell">
       <Sidebar
         open={sidebarOpen}
         mobileOpen={mobileSidebarOpen}
-        sessions={sessions}
+        sessions={sessions.filter(s => s.creationMode === mode)}
         selectedSessionId={selectedSessionId}
         activeView={workspaceView}
         onToggle={() => setSidebarOpen((value) => !value)}
@@ -356,29 +410,14 @@ export default function App() {
         {workspaceView === 'workspace' && <div aria-hidden="true" data-mode={mode} className={'chat-dot-field' + (hasConversation ? ' is-reading' : '')}/>}
         {workspaceView === 'workspace' ? (
           <div className="workspace-utility-bar">
-            <button className="icon-button mobile-only" onClick={() => setMobileSidebarOpen(true)} aria-label="Open navigation">
-              <Menu size={19} />
-            </button>
-            {!sidebarOpen && (
-              <button className="icon-button desktop-only" onClick={() => setSidebarOpen(true)} aria-label="Open navigation">
-                <PanelLeftOpen size={18} />
-              </button>
-            )}
+            {openNavigation}
             <div className="creation-mode" role="radiogroup" aria-label="Creation mode">
-              <label>
-                <input type="radio" name="creation-mode" value="chat" checked={!experimental}
-                  disabled={chat.busy || connecting || !!shotAction} onChange={() => chooseMode('chat')}/>
-                Chat to Video
-              </label>
-              <label>
-                <input type="radio" name="creation-mode" value="experimental" checked={experimental}
-                  disabled={chat.busy || connecting || !!shotAction} onChange={() => chooseMode('experimental')}/>
-                Code to Video
-              </label>
-              <label className="mode-preview">
-                <input type="radio" name="creation-mode" value="reserved" disabled/>
-                Experimental
-              </label>
+              {(['adaptive', 'chat', 'experimental'] as const).map((value, i) => <label key={value}>
+                <input type="radio" name="creation-mode" value={value} checked={mode === value}
+                  disabled={chat.busy || connecting || uploadingFiles || creatingProject || !!shotAction || editor.saving}
+                  onChange={() => chooseMode(value)}/>
+                {['Adaptive Mode', 'Workflow Mode', 'Code to Video'][i]}
+              </label>)}
             </div>
             <div className="workspace-utility-actions">
               <ThemeToggle theme={theme} onToggle={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')} />
@@ -390,14 +429,7 @@ export default function App() {
         ) : (
           <header className="workspace-header">
             <div className="workspace-title-row">
-              <button className="icon-button mobile-only" onClick={() => setMobileSidebarOpen(true)} aria-label="Open navigation">
-                <Menu size={19} />
-              </button>
-              {!sidebarOpen && (
-                <button className="icon-button desktop-only" onClick={() => setSidebarOpen(true)} aria-label="Open navigation">
-                  <PanelLeftOpen size={18} />
-                </button>
-              )}
+              {openNavigation}
               <div className="workspace-title-copy">
                 <strong>Settings</strong>
                 <span>configs/agent.local.yaml</span>
@@ -408,21 +440,27 @@ export default function App() {
         )}
 
         {workspaceView === 'workspace' ? (
-          <div className="conversation" ref={scrollRef}>
-            {!hasConversation ? (
-              <EmptyState experimental={experimental}/>
-            ) : (
-              <div className="message-stream">
-                {chat.messages.map((message) => <MessageRow key={message.id} message={message} />)}
-                {chat.busy && <ThinkingRow messages={chat.messages} />}
-              </div>
-            )}
+          <div className="conversation-frame">
+            <div className="conversation" ref={scrollRef} onScroll={event => {
+              const box = event.currentTarget;
+              followLatest.current = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
+            }}>
+              {!hasConversation ? (
+                <EmptyState experimental={experimental}/>
+              ) : (
+                <div className="message-stream">
+                  {chat.messages.map((message) => <MessageRow key={message.id} message={message} />)}
+                  {chat.busy && <ThinkingRow messages={chat.messages} />}
+                </div>
+              )}
+            </div>
+            {hasConversation && <TurnRail key={selectedSessionId} scroll={scrollRef} messages={chat.messages}/>}
           </div>
         ) : (
           <SettingsView />
         )}
 
-        {workspaceView === 'workspace' && <div className="composer-zone">
+        {workspaceView === 'workspace' && <div className="composer-zone" ref={composerRef}>
           {loadError && (
             <div className="inline-error" role="alert">
               <span>{loadError}</span>
@@ -433,13 +471,19 @@ export default function App() {
             setDraft(command);
             textareaRef.current?.focus();
           }} />}
+          {picker.menu}
           <div className={`composer ${chat.busy ? 'is-busy' : ''}`}>
             <textarea
               ref={textareaRef}
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => { setDraft(event.target.value); picker.caret(event.target.selectionStart); }}
+              onClick={event => picker.caret(event.currentTarget.selectionStart)}
+              onCompositionStart={() => picker.compose(true)}
+              onCompositionEnd={() => picker.compose(false)}
+              onBlur={() => picker.caret(-1)}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                if (picker.key(event)) return;
                 if (showSlashCommands && event.key === 'Tab' && slashMatches[0]) {
                   event.preventDefault();
                   setDraft(slashMatches[0].name);
@@ -450,13 +494,14 @@ export default function App() {
                   void submit();
                 }
               }}
-              placeholder={chat.busy ? 'Guide this turn…' : experimental ? 'Describe a scene to animate…' : 'Turn an idea, script, or novel into a video…'}
+              placeholder={chat.busy ? 'Guide this turn…' : adaptive ? 'Describe your video or @ a reference…' : experimental ? 'Describe a scene to animate…' : 'Turn an idea, script, or novel into a video…'}
               aria-label="Message ViMax"
               rows={1}
             />
-            {(workspaceUploads.length > 0 || uploadingFiles) && (
+            {adaptive && picker.tags}
+            {(workspaceUploads.some(file => !adaptive || !editor.policy.mentions.some(a => a.path === file.path)) || uploadingFiles) && (
               <div className="composer-attachments" aria-live="polite">
-                {workspaceUploads.map((file) => (
+                {workspaceUploads.filter(file => !adaptive || !editor.policy.mentions.some(a => a.path === file.path)).map((file) => (
                   <span className="composer-attachment" key={file.path} title={file.path}>
                     <FileText size={13} />
                     <span>{file.name}</span>
@@ -497,8 +542,10 @@ export default function App() {
                 <Plus size={20} />
               </button>
               <ComposerModels experimental={experimental} key={mode} busy={chat.busy} ratio={draftRatio ?? storedRatio} ratioLocked={ratioLocked}
+                onModelsChanged={() => { if (adaptive) void refreshArtifacts(selectedSessionId); }}
                 onRatio={setDraftRatio} onNewProject={openNewProjectDialog} />
-              {!experimental && <ComposerSkills busy={chat.busy}/>}
+              {mode === 'chat' && <ComposerSkills busy={chat.busy}/>}
+              {adaptive && !chat.busy && <ReferenceAccess editor={editor} key={selectedSessionId}/>}
               <div className="composer-spacer" />
               {chat.busy && (
                 <button className="send-button stop" onClick={() => void stop()} aria-label="Stop generation" title="Stop generation"><Pause size={17} /></button>
@@ -511,17 +558,20 @@ export default function App() {
         </div>}
       </main>
 
-      <ShotActions.Provider value={{experimental, busy: chat.busy || !!shotAction, run: async (shot, action, details) => {
+      <AdaptiveEditor.Provider value={adaptive ? editor : undefined}>
+      <ShotActions.Provider value={{experimental: mode !== 'chat', busy: chat.busy || !!shotAction, run: async (shot, action, details) => {
         await runShotAction(selectedSessionId, shot, action, details);
         await refreshArtifacts(selectedSessionId);
       }}}><ProjectArtifactsPanel
         key={selectedSessionId + ':' + mode}
-        experimental={experimental}
+        experimental={mode !== 'chat'}
+        adaptive={adaptive}
         open={panelOpen && workspaceView === 'workspace'}
         artifacts={artifacts}
         generating={shotAction && shotAction.action !== 'edit' ? [...chat.generating, shotAction.shot + (shotAction.action === 'image' ? '/first_frame.png' : '/video.mp4')] : chat.generating}
         onClose={() => setPanelPreference(false)}
       /></ShotActions.Provider>
+      </AdaptiveEditor.Provider>
       <DeleteProjectDialog
         session={pendingDelete}
         deleting={deleting}
@@ -549,6 +599,20 @@ export default function App() {
   );
 }
 
+function SidebarToggle({expanded = false, mobile = false, onClick}: {
+  expanded?: boolean;
+  mobile?: boolean;
+  onClick: () => void;
+}) {
+  const label = !expanded ? 'Open navigation' : mobile ? 'Close navigation' : 'Collapse navigation';
+  return (
+    <button type="button" className={`sidebar-toggle ${mobile ? 'mobile-only' : 'desktop-only'}`}
+      aria-label={label} title={label} aria-expanded={expanded} aria-controls="navigation-panel" onClick={onClick}>
+      <PanelLeft size={16} strokeWidth={1.55} />
+    </button>
+  );
+}
+
 function Sidebar({open, mobileOpen, sessions, selectedSessionId, activeView, onToggle, onMobileClose, onNew, onSelect, onWorkspace, onSettings, onDelete}: {
   open: boolean;
   mobileOpen: boolean;
@@ -569,10 +633,8 @@ function Sidebar({open, mobileOpen, sessions, selectedSessionId, activeView, onT
       <ResizablePanel side="navigation" className={`sidebar ${open ? 'is-open' : 'is-collapsed'} ${mobileOpen ? 'is-mobile-open' : ''}`}>
         <div className="sidebar-brand">
           <strong>ViMax</strong>
-          <button className="icon-button sidebar-collapse desktop-only" onClick={onToggle} aria-label="Collapse navigation">
-            <PanelLeftClose size={17} />
-          </button>
-          <button className="icon-button mobile-only" onClick={onMobileClose} aria-label="Close navigation"><X size={18} /></button>
+          <SidebarToggle expanded onClick={onToggle} />
+          <SidebarToggle expanded mobile onClick={onMobileClose} />
         </div>
         <nav className="primary-nav" aria-label="Primary navigation">
           <button onClick={onNew}><FolderPlus size={17} /><span>New project</span></button>
@@ -587,11 +649,10 @@ function Sidebar({open, mobileOpen, sessions, selectedSessionId, activeView, onT
                 key={session.sessionId}
                 className={`session-item ${session.sessionId === selectedSessionId ? 'is-selected' : ''}`}
               >
-                <button className="session-open" onClick={() => onSelect(session.sessionId)}>
-                  <span className="session-copy">
-                    <strong>{sessionTitle(session)}</strong>
-                    <small>{relativeTime(session.updatedAt)} · {stageLabel(session.stage)}</small>
-                  </span>
+                <button className="session-open" onClick={() => onSelect(session.sessionId)}
+                  aria-current={session.sessionId === selectedSessionId ? 'page' : undefined}
+                  title={`${sessionTitle(session)} · ${relativeTime(session.updatedAt)} · ${stageLabel(session.stage)}`}>
+                  <strong>{sessionTitle(session)}</strong>
                 </button>
                 <button className="session-delete" onClick={() => onDelete(session)} aria-label={`Delete ${sessionTitle(session)}`} title="Delete project">
                   <Trash2 size={14} />
@@ -662,11 +723,10 @@ function ActivityRow({message}: {message: Message}) {
 function ActivityToolIcon({tool}: {tool?: string}) {
   const name = (tool || '').toLowerCase();
   const props = {size: 13, strokeWidth: 1.8};
-  if (name.includes('narrative_planning') || name.includes('novel_planning')) return <FilePenLine {...props} />;
-  if (name === 'render_code') return <Terminal {...props} />;
-  if (['generate_script', 'design_characters', 'generate_storyboard'].includes(name)) return <FilePenLine {...props} />;
-  if (name.includes('render_video')) return <Film {...props} />;
-  if (name === 'view_image' || name.includes('image')) return <ImageIcon {...props} />;
+  const kind = activityToolKind(name);
+  if (kind === 'planning') return <FilePenLine {...props} />;
+  if (kind === 'render') return <Film {...props} />;
+  if (kind === 'image') return <ImageIcon {...props} />;
   if (name === 'read_json' || name === 'write_json') return <Braces {...props} />;
   if (name === 'read_file' || name === 'write_file') return <FileText {...props} />;
   if (name === 'list_files' || name === 'glob_files') return <Folder {...props} />;
@@ -680,9 +740,10 @@ function ActivityToolIcon({tool}: {tool?: string}) {
 
 function activityToolKind(tool?: string) {
   const name = (tool || '').toLowerCase();
-  if (name.includes('narrative_planning') || name.includes('novel_planning')) return 'planning';
-  if (name.includes('render_video')) return 'render';
-  if (name === 'view_image' || name.includes('image')) return 'image';
+  if (name.includes('narrative_planning') || name.includes('novel_planning') ||
+      ['plan_novel', 'plan_narrative', 'construct_camera_tree', 'generate_script', 'design_characters', 'generate_storyboard'].includes(name)) return 'planning';
+  if (name.includes('render_video') || name === 'detect_shot_boundaries') return 'render';
+  if (name.includes('image') || ['generate_keyframe_candidates', 'generate_character_views', 'derive_camera_view'].includes(name)) return 'image';
   if (name.startsWith('memory_')) return 'memory';
   if (name.startsWith('todo_')) return 'todo';
   if (name === 'run_shell' || name === 'bash') return 'shell';

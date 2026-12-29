@@ -1,4 +1,4 @@
-import {existsSync} from 'node:fs';
+import {existsSync, lstatSync} from 'node:fs';
 import {lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -8,17 +8,44 @@ const entry = process.env.VIMAX_AGENT_ENTRY || '';
 export const appRoot = path.isAbsolute(entry) && existsSync(path.join(path.dirname(entry), 'main_cli.py'))
   ? path.dirname(entry) : path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 
-const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
-const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mov']);
+export const frameFormats = JSON.parse(await readFile(path.join(appRoot, 'agent_runtime/frame_formats.json'), 'utf8'));
+const WORKFLOWS = new Set(frameFormats.renderedMedia.workflows);
+const IMAGE_EXTENSIONS = new Set(frameFormats.renderedMedia.image);
+const VIDEO_EXTENSIONS = new Set(frameFormats.renderedMedia.video);
 const TEXT_EXTENSIONS = new Set(['.txt', '.md', '.json', '.cpp', '.py', '.sh', '.glsl', '.h', '.svg']);
+
+// Pi waits for each batch. Reserve its outputs before queuing so a later job
+// in the same batch cannot silently replace (or charge for) an earlier shot.
+export function createShotQueue(limit = Number(process.env.VIMAX_ADAPTIVE_RENDER_CONCURRENCY ?? 2)) {
+  const capacity = Number.isSafeInteger(limit) ? Math.max(1, Math.min(4, limit)) : 2;
+  const claimed = new Set();
+  const waiting = [];
+  let running = 0;
+  return {
+    nextBatch() { claimed.clear(); },
+    async run(outputs, signal, task) {
+      if (outputs.some(output => claimed.has(output))) throw new Error('Overlapping shots. Review the first result before a retake.');
+      for (const output of outputs) claimed.add(output);
+      if (running < capacity) running++;
+      else await new Promise(resolve => waiting.push(resolve));
+      try {
+        signal?.throwIfAborted();
+        return await task();
+      } finally {
+        if (waiting.length) waiting.shift()();
+        else running--;
+      }
+    },
+  };
+}
 
 // Keep active slots separately from the bounded chat replay, which coalesces progress messages.
 export function nextGenerating(current, event, sessionId) {
-  // Pi runs project tools sequentially. Only the active shot slot needs a spinner.
-  if (event.type === 'tool_start' && /^experimental\/scene_\d+\/shots\/\d+\/(first_frame\.png|video\.mp4)$/.test(event.tool?.output)) {
+  if (Array.isArray(event.generating)) return event.generating;
+  if (event.type === 'tool_start' && /^(adaptive|experimental)\/scene_\d+\/shots\/\d+\/(first_frame\.png|video\.mp4)$/.test(event.tool?.output)) {
     return [event.tool.output];
   }
-  if (event.type === 'tool_result' && current[0]?.startsWith('experimental/')) return [];
+  if (event.type === 'tool_result' && /^(adaptive|experimental)\//.test(current[0])) return [];
   if (event.type === 'error' || (event.type === 'tool_result' && event.tool_result?.name === 'vimax_render_video')) {
     return current.length ? [] : current;
   }
@@ -48,7 +75,7 @@ export async function readSessionState(repoRoot) {
     const payload = JSON.parse(await readFile(path.join(repoRoot, '.vimax', 'sessions.json'), 'utf8'));
     const records = Object.values(payload.sessions ?? {})
       .filter((record) => record && typeof record === 'object')
-      .map(sanitizeSession);
+      .map(record => sanitizeSession(repoRoot, record));
     records.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
     return {
       activeSessionId: String(payload.active_session_id ?? ''),
@@ -136,8 +163,8 @@ export async function readSessionHistory(repoRoot, sessionId) {
 }
 
 export async function storeWorkspaceUpload(repoRoot, sessionId, fileName, data) {
-  const sessionRoot = resolveSessionRoot(repoRoot, sessionId);
-  const sessionInfo = await stat(sessionRoot);
+  const sessionRoot = artifactRoot(repoRoot, sessionId);
+  const sessionInfo = await lstat(sessionRoot);
   if (!sessionInfo.isDirectory()) throw new Error('Session workspace is not a directory');
 
   const safeName = validateUploadName(fileName);
@@ -193,9 +220,19 @@ function displayUserInput(value) {
     .trim();
 }
 
+export function isEditableShotPath(shot) {
+  return typeof shot === 'string' &&
+    /^(script2video|idea2video\/scene_\d+|novel2video\/videos\/event_\d+\/scene_\d+)\/shots\/\d+$/.test(shot);
+}
+
 export async function listSessionArtifacts(repoRoot, sessionId) {
-  const sessionRoot = resolveSessionRoot(repoRoot, sessionId);
+  return (await readSessionArtifacts(repoRoot, sessionId)).artifacts;
+}
+
+export async function readSessionArtifacts(repoRoot, sessionId) {
+  const sessionRoot = artifactRoot(repoRoot, sessionId);
   const artifacts = [];
+  let ratioLocked = false;
   let otherFiles = 0;
 
   async function walk(directory) {
@@ -210,8 +247,9 @@ export async function listSessionArtifacts(repoRoot, sessionId) {
       if (entry.name.startsWith('.')) continue;
       const absolute = path.join(directory, entry.name);
       const relativePath = path.relative(sessionRoot, absolute).split(path.sep).join('/');
-      const workflow = /^(idea2video|script2video|novel2video|experimental)(?:\/|$)/.test(relativePath);
+      const workflow = WORKFLOWS.has(relativePath.split('/', 1)[0]);
       if (entry.isDirectory()) {
+        if (relativePath === 'adaptive/takes') continue;
         if (workflow || otherFiles < 400) await walk(absolute);
         continue;
       }
@@ -225,11 +263,16 @@ export async function listSessionArtifacts(repoRoot, sessionId) {
             ? 'document'
             : null;
       if (!kind) continue;
-      // Intermediate candidates must not crowd later scenes out of the storyboard.
+      // A render locks the format even when it falls outside the display limit.
+      if (workflow && kind !== 'document') ratioLocked = true;
+      // Keep previews and the descriptions needed to edit or regenerate their shots together.
       const libraryFile = workflow && (
-        /^experimental\/(script\.(md|txt|json)|draft_script\.json|revision_notes\.md|story\.(md|txt)|final_video\.mp4|scene_\d+\/shots\/\d+\/preview\.png)$/.test(relativePath) ||
+        /^adaptive\/plans\/[a-f0-9]+\/(outline\.md|cast\.json|scene_\d+\.json)$/.test(relativePath) ||
+        /^adaptive\/novels\/[a-f0-9]+\/(outline\.md|cast\.json|synopsis\.txt|event_\d+\.json)$/.test(relativePath) ||
+        /^(adaptive|experimental)\/(script\.(md|txt|json)|draft_script\.json|revision_notes\.md|story\.(md|txt)|final_video\.mp4|scene_\d+\/shots\/\d+\/preview\.png)$/.test(relativePath) ||
         /^(idea2video\/(story\.txt|script\.json)|script2video\/script\.txt|novel2video\/(novel\/novel(?:_compressed)?\.txt|events\/event_\d+\.json|scenes\/event_\d+\/scene_\d+\.json))$/.test(relativePath) ||
         /^(storyboard|camera_tree|characters|novel_characters_after_event_\d+|(?:first|last)_frame_selector_output)\.json$/.test(entry.name)
+        || (entry.name === 'shot_description.json' && isEditableShotPath(path.posix.dirname(relativePath)))
         || (kind === 'image' && relativePath.includes('/character_portraits/'))
         || (kind !== 'document' && /\/shots\/\d+\/(first_frame|video)\.[^.]+$/i.test(relativePath))
       );
@@ -237,8 +280,11 @@ export async function listSessionArtifacts(repoRoot, sessionId) {
       const info = await stat(absolute);
       if (!libraryFile) otherFiles++;
       const thumb = '.' + entry.name + '.thumb.jpg';
-      const previewUrl = relativePath.startsWith('experimental/') && thumbnails.has(thumb)
-        ? '/api/artifact?session=' + encodeURIComponent(sessionId) + '&path=' + encodeURIComponent(path.posix.join(path.posix.dirname(relativePath), thumb))
+      const poster = relativePath.startsWith('adaptive/') && entry.name === 'video.mp4' &&
+        entries.some(e => e.name === 'preview.png' && e.isFile()) ? 'preview.png' : undefined;
+      const preview = thumbnails.has(thumb) ? thumb : poster;
+      const previewUrl = /^(adaptive|experimental)\//.test(relativePath) && preview
+        ? '/api/artifact?session=' + encodeURIComponent(sessionId) + '&path=' + encodeURIComponent(path.posix.join(path.posix.dirname(relativePath), preview))
         : undefined;
       artifacts.push({
         previewUrl,
@@ -253,14 +299,37 @@ export async function listSessionArtifacts(repoRoot, sessionId) {
   }
 
   await walk(sessionRoot);
-  return artifacts.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  artifacts.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  return {artifacts, ratioLocked};
+}
+
+function forbiddenArtifactPath() {
+  return Object.assign(new Error('Artifact path escapes the active session'), {statusCode: 403});
+}
+
+function artifactRoot(repoRoot, sessionId) {
+  const root = resolveSessionRoot(repoRoot, sessionId);
+  if (lstatSync(root, {throwIfNoEntry: false})?.isSymbolicLink()) throw forbiddenArtifactPath();
+  return root;
 }
 
 export function resolveArtifactPath(repoRoot, sessionId, relativePath) {
-  const sessionRoot = resolveSessionRoot(repoRoot, sessionId);
-  const candidate = path.resolve(sessionRoot, String(relativePath || ''));
+  const raw = String(relativePath || '');
+  if (raw.includes('\0') || path.isAbsolute(raw)) throw forbiddenArtifactPath();
+  const sessionRoot = artifactRoot(repoRoot, sessionId);
+  const candidate = path.resolve(sessionRoot, raw);
   if (candidate === sessionRoot || !candidate.startsWith(`${sessionRoot}${path.sep}`)) {
-    throw new Error('Artifact path escapes the active session');
+    throw forbiddenArtifactPath();
+  }
+  // Match the artifact listing: never follow links, even ones pointing inside the project.
+  let current = sessionRoot;
+  for (const part of path.relative(sessionRoot, candidate).split(path.sep)) {
+    current = path.join(current, part);
+    const info = lstatSync(current, {throwIfNoEntry: false});
+    if (!info) break; // Let the file handler return 404 for missing artifacts.
+    if (info.isSymbolicLink()) throw forbiddenArtifactPath();
+    if (!info.isDirectory() && !info.isFile()) throw forbiddenArtifactPath();
+    if (info.isFile()) break;
   }
   return candidate;
 }
@@ -344,9 +413,26 @@ async function removeSessionLogRecords(repoRoot, sessionId) {
   }
 }
 
-function sanitizeSession(record) {
+function creationMode(repoRoot, record) {
+  if (['chat', 'adaptive', 'experimental'].includes(record.creation_mode)) return record.creation_mode;
+  // Older sessions predate creation_mode. Empty native workflow folders exist in every project.
+  if (record.summary === 'Experimental' || record.summary === 'Code to Video') return 'experimental';
+  if (record.summary === 'Adaptive Mode') return 'adaptive';
+  if (typeof record.session_id === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,95}$/.test(record.session_id)) {
+    const dir = resolveSessionRoot(repoRoot, record.session_id);
+    const present = file => existsSync(path.join(dir, file));
+    if (present('adaptive') || present('experimental')) {
+      if (['idea2video/story.txt', 'idea2video/script.json', 'script2video/script.txt', 'novel2video/novel'].some(present)) return 'chat';
+      return present('adaptive') ? 'adaptive' : 'experimental';
+    }
+  }
+  return 'chat';
+}
+
+function sanitizeSession(repoRoot, record) {
   return {
     sessionId: String(record.session_id ?? ''),
+    creationMode: creationMode(repoRoot, record),
     projectName: String(record.project_name ?? ''),
     aspectRatio: String(record.aspect_ratio ?? '16:9'),
     workingDir: String(record.working_dir ?? ''),

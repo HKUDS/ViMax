@@ -38,6 +38,7 @@ from .config import api_provider_from_base_url, embedding_api_key, embedding_bas
 from .models import ToolResult
 from .config import image_num_candidates
 from utils.image_selection import DEFAULT_IMAGE_CANDIDATES
+from utils.text import sanitize_error_text
 from .tools import ToolArgumentSchema, ToolRuntimeContext, ToolSpec
 
 
@@ -205,20 +206,21 @@ class ViMaxAdapters:
                     {"session_id": session_id},
                 )
         except Exception as exc:
-            self.session_index.update_stage(session_id, "error", f"Narrative planning failed: {exc}")
+            error_text = sanitize_error_text(exc)
+            self.session_index.update_stage(session_id, "error", f"Narrative planning failed: {error_text}")
             checklist = self.session_index.artifact_checklist(session_id)
             payload = {
                 "session_id": session_id,
                 "working_dir": str(working_dir.relative_to(self.workspace_root)),
                 "error_type": "recoverable_planning_step_failed",
                 "retryable": True,
-                "error": str(exc),
+                "error": error_text,
                 "present": [path for path, present in checklist.items() if present],
                 "missing": [path for path, present in checklist.items() if not present],
             }
             if runtime:
                 runtime.emit_progress("Narrative planning failed; partial artifacts were kept", stage="planning_failed", metadata=payload)
-            return ToolResult("vimax_narrative_planning", False, f"Narrative planning failed: {exc}", payload)
+            return ToolResult("vimax_narrative_planning", False, f"Narrative planning failed: {error_text}", payload)
 
         checklist = self.session_index.artifact_checklist(session_id)
         generated = [path for path, present in checklist.items() if present and not generated_before.get(path)]
@@ -265,8 +267,19 @@ class ViMaxAdapters:
                 revised = json.dumps(revised_payload, ensure_ascii=False, indent=2)
             target_path.write_text(revised, encoding="utf-8")
         except Exception as exc:
-            self.session_index.update_stage(session_id, "error", f"Revision failed: {exc}")
-            raise
+            error_text = sanitize_error_text(exc)
+            self.session_index.update_stage(session_id, "error", f"Revision failed: {error_text}")
+            return ToolResult(
+                "vimax_narrative_planning",
+                False,
+                f"Revision failed: {error_text}",
+                {
+                    "error_type": "revision_failed",
+                    "session_id": session_id,
+                    "revision_target": revision_target,
+                    "error": error_text,
+                },
+            )
 
         stale = _stale_keys_for_revision(target_path.relative_to(working_dir).as_posix())
         if stale:
@@ -308,7 +321,7 @@ class ViMaxAdapters:
             if runtime:
                 runtime.emit_progress("Starting novel planning", stage="starting", metadata={"session_id": session_id})
                 await asyncio.sleep(0)
-            pipeline = _build_novel_pipeline(novel_dir)
+            pipeline = _build_novel_pipeline(novel_dir, workspace_root=self.workspace_root)
             await _run_planning_step(
                 "Planning novel structured text artifacts",
                 "novel_plan_text_artifacts",
@@ -323,8 +336,9 @@ class ViMaxAdapters:
                 {"session_id": session_id},
             )
         except Exception as exc:
-            self.session_index.update_stage(session_id, "error", f"Novel planning failed: {exc}")
-            return ToolResult("vimax_novel_planning", False, str(exc), {"error_type": "exception", "session_id": session_id})
+            error_text = sanitize_error_text(exc)
+            self.session_index.update_stage(session_id, "error", f"Novel planning failed: {error_text}")
+            return ToolResult("vimax_novel_planning", False, error_text, {"error_type": "exception", "session_id": session_id})
 
         checklist = self.session_index.artifact_checklist(session_id)
         generated = [path for path, present in checklist.items() if path.startswith("novel2video/") and present and not generated_before.get(path)]
@@ -364,8 +378,8 @@ class ViMaxAdapters:
             aspect_ratio = session.get("aspect_ratio", "16:9")
             check_ratio(aspect_ratio, self.workspace_root)
             chat_model = _build_chat_model(self.workspace_root)
-            image_generator = _build_image_generator()
-            video_generator = _build_video_generator()
+            image_generator = _build_image_generator(self.workspace_root)
+            video_generator = _build_video_generator(self.workspace_root)
             num_image_candidates = image_num_candidates(self.workspace_root)
             if runtime:
                 runtime.emit_progress("Starting video render", stage="rendering", metadata={"session_id": session_id})
@@ -374,7 +388,7 @@ class ViMaxAdapters:
                 with _suppress_pipeline_output():
                     final_video = await idea_pipeline(idea=str(session.get("idea", "")), user_requirement=str(session.get("user_requirement", "")), style=str(session.get("style", "")), quiet=True, progress=_pipeline_progress(runtime, session_id, workflow="idea2video"))
                 self.session_index.update_stage(session_id, "rendered", "Final video rendered")
-                payload = {"session_id": session_id, "render_mode": "idea2video", "render_started": True, "render_completed": True, "final_video_path": str(Path(final_video).relative_to(self.workspace_root)), "missing": []}
+                payload = {"session_id": session_id, "render_mode": "idea2video", "render_started": True, "render_completed": True, "final_video_path": str(Path(final_video).resolve().relative_to(self.workspace_root)), "missing": []}
                 _write_render_status(working_dir, status="rendered", payload=payload)
                 return ToolResult("vimax_render_video", True, json.dumps(payload, ensure_ascii=False, indent=2), payload)
             if _script_mode_ready(checklist):
@@ -385,15 +399,15 @@ class ViMaxAdapters:
                 with _suppress_pipeline_output():
                     final_video = await pipeline(script=script_text, user_requirement=str(session.get("user_requirement", "")), style=str(session.get("style", "")), characters=characters, quiet=True, progress=_pipeline_progress(runtime, session_id, workflow="script2video"))
                 self.session_index.update_stage(session_id, "rendered", "Final video rendered")
-                payload = {"session_id": session_id, "render_mode": "script2video", "render_started": True, "render_completed": True, "final_video_path": str(Path(final_video).relative_to(self.workspace_root)), "missing": []}
+                payload = {"session_id": session_id, "render_mode": "script2video", "render_started": True, "render_completed": True, "final_video_path": str(Path(final_video).resolve().relative_to(self.workspace_root)), "missing": []}
                 _write_render_status(working_dir, status="rendered", payload=payload)
                 return ToolResult("vimax_render_video", True, json.dumps(payload, ensure_ascii=False, indent=2), payload)
             if _novel_mode_ready(checklist):
                 novel_dir = working_dir / "novel2video"
-                pipeline = _build_novel_render_pipeline(novel_dir, chat_model, image_generator, video_generator, num_image_candidates=num_image_candidates, aspect_ratio=aspect_ratio)
+                pipeline = _build_novel_render_pipeline(novel_dir, chat_model, image_generator, video_generator, num_image_candidates=num_image_candidates, aspect_ratio=aspect_ratio, workspace_root=self.workspace_root)
                 with _suppress_pipeline_output():
                     render_result = await pipeline.render_video_artifacts(style=str(session.get("style", "")), user_requirement=str(session.get("user_requirement", "")), quiet=True, progress=_pipeline_progress(runtime, session_id, workflow="novel2video"))
-                scene_videos_dir = Path(render_result["scene_videos_dir"])
+                scene_videos_dir = Path(render_result["scene_videos_dir"]).resolve()
                 self.session_index.update_stage(session_id, "novel_scene_rendered", "Novel scene videos rendered")
                 payload = {
                     "session_id": session_id,
@@ -403,7 +417,7 @@ class ViMaxAdapters:
                     "scene_render_completed": True,
                     "final_video_path": None,
                     "scene_videos_dir": str(scene_videos_dir.relative_to(self.workspace_root)),
-                    "scene_video_dirs": [str(Path(path).relative_to(self.workspace_root)) for path in render_result.get("scene_video_dirs", [])],
+                    "scene_video_dirs": [str(Path(path).resolve().relative_to(self.workspace_root)) for path in render_result.get("scene_video_dirs", [])],
                     "scene_count": render_result.get("scene_count", 0),
                     "missing": [],
                 }
@@ -411,8 +425,8 @@ class ViMaxAdapters:
                 return ToolResult("vimax_render_video", True, json.dumps(payload, ensure_ascii=False, indent=2), payload)
         except Exception as exc:
             unwrapped = _unwrap_retry_error(exc)
-            error_text = _sanitize_error_text(str(unwrapped))
-            wrapped_error_text = _sanitize_error_text(str(exc))
+            error_text = sanitize_error_text(unwrapped)
+            wrapped_error_text = sanitize_error_text(exc)
             self.session_index.update_stage(session_id, "error", f"Render failed: {error_text}")
             checklist = self.session_index.artifact_checklist(session_id)
             payload = {
@@ -459,6 +473,9 @@ class ViMaxAdapters:
             return False
         session_id = str(session.get("session_id") or "").strip()
         if not session_id:
+            return False
+        # An incomplete script isn't ready for render, but still belongs to this project.
+        if (self.session_index.working_dir(session_id) / "idea2video" / "script.json").exists():
             return False
         return not any(self.session_index.artifact_checklist(session_id).values())
 
@@ -577,12 +594,12 @@ def _build_chat_model(workspace_root: str | Path = ".") -> Any:
     )
 
 
-def _build_image_generator() -> ImageGeneratorNanobananaYunwuAPI | ImageGeneratorOpenRouterAPI | ImageGeneratorNanobananaGoogleAPI | ImageGeneratorImagineArtAPI:
-    api_key = image_api_key()
+def _build_image_generator(workspace_root: str | Path = ".") -> ImageGeneratorNanobananaYunwuAPI | ImageGeneratorOpenRouterAPI | ImageGeneratorNanobananaGoogleAPI | ImageGeneratorImagineArtAPI:
+    api_key = image_api_key(workspace_root)
     if not api_key:
         raise RuntimeError("VIMAX_IMAGE_API_KEY, VIMAX_LLM_API_KEY, or configs/agent.local.yaml image/llm api_key is required for image generation")
-    model = image_model()
-    base_url = image_base_url()
+    model = image_model(workspace_root)
+    base_url = image_base_url(workspace_root)
     provider = api_provider_from_base_url(base_url)
     if provider == "google":
         return ImageGeneratorNanobananaGoogleAPI(api_key=api_key, model=model)
@@ -593,13 +610,13 @@ def _build_image_generator() -> ImageGeneratorNanobananaYunwuAPI | ImageGenerato
     return ImageGeneratorNanobananaYunwuAPI(api_key=api_key, model=model, base_url=base_url)
 
 
-def _build_video_generator() -> VideoGeneratorVeoYunwuAPI | VideoGeneratorOpenRouterAPI | VideoGeneratorOmniGoogleAPI | VideoGeneratorVeoGoogleAPI | VideoGeneratorImagineArtAPI:
-    api_key = video_api_key()
+def _build_video_generator(workspace_root: str | Path = ".") -> VideoGeneratorVeoYunwuAPI | VideoGeneratorOpenRouterAPI | VideoGeneratorOmniGoogleAPI | VideoGeneratorVeoGoogleAPI | VideoGeneratorImagineArtAPI:
+    api_key = video_api_key(workspace_root)
     if not api_key:
         raise RuntimeError("VIMAX_VIDEO_API_KEY, VIMAX_LLM_API_KEY, or configs/agent.local.yaml video/llm api_key is required for video generation")
-    model = video_model()
-    base_url = video_base_url()
-    provider = video_provider().strip().lower()
+    model = video_model(workspace_root)
+    base_url = video_base_url(workspace_root)
+    provider = video_provider(workspace_root).strip().lower()
     if provider == "google":
         if model.startswith("gemini-omni-"):
             return VideoGeneratorOmniGoogleAPI(api_key=api_key, model=model)
@@ -620,37 +637,37 @@ class _IdentityRewriter:
         return prompt
 
 
-def _build_embedding_model() -> Any:
-    api_key = embedding_api_key()
-    base_url = embedding_base_url()
-    provider = embedding_model_provider().strip().lower()
+def _build_embedding_model(workspace_root: str | Path = ".") -> Any:
+    api_key = embedding_api_key(workspace_root)
+    base_url = embedding_base_url(workspace_root)
+    provider = embedding_model_provider(workspace_root).strip().lower()
     if not api_key or not base_url:
         raise RuntimeError("VIMAX_EMBEDDING_API_KEY or configs/agent.local.yaml embedding api_key/base_url is required for novel planning")
     if provider != "openai":
         raise RuntimeError(f"Unsupported embedding model_provider: {provider}")
-    return OpenAIEmbeddings(model=embedding_model(), api_key=api_key, base_url=base_url)
+    return OpenAIEmbeddings(model=embedding_model(workspace_root), api_key=api_key, base_url=base_url)
 
 
-def _build_reranker() -> RerankerBgeSiliconapi:
-    api_key = reranker_api_key()
-    base_url = reranker_base_url()
+def _build_reranker(workspace_root: str | Path = ".") -> RerankerBgeSiliconapi:
+    api_key = reranker_api_key(workspace_root)
+    base_url = reranker_base_url(workspace_root)
     if not api_key or not base_url:
         raise RuntimeError("VIMAX_RERANKER_API_KEY or configs/agent.local.yaml reranker api_key/base_url is required for novel planning")
-    return RerankerBgeSiliconapi(api_key=api_key, base_url=base_url, model=reranker_model())
+    return RerankerBgeSiliconapi(api_key=api_key, base_url=base_url, model=reranker_model(workspace_root))
 
 
-def _build_novel_pipeline(working_dir: Path) -> Novel2MoviePipeline:
-    api_key = llm_api_key()
+def _build_novel_pipeline(working_dir: Path, workspace_root: str | Path = ".") -> Novel2MoviePipeline:
+    api_key = llm_api_key(workspace_root)
     if not api_key:
         raise RuntimeError("VIMAX_LLM_API_KEY or configs/agent.local.yaml llm.api_key is required for novel planning")
-    base_url = llm_base_url()
-    model = llm_model()
+    base_url = llm_base_url(workspace_root)
+    model = llm_model(workspace_root)
     dummy = _UnavailableGenerator()
     return Novel2MoviePipeline(
         novel_compressor=NovelCompressor(api_key=api_key, base_url=base_url, chat_model=model),
         event_extractor=EventExtractor(api_key=api_key, base_url=base_url, chat_model=model),
-        embeddings=_build_embedding_model(),
-        rerank_model=_build_reranker(),
+        embeddings=_build_embedding_model(workspace_root),
+        rerank_model=_build_reranker(workspace_root),
         scene_extractor=SceneExtractor(api_key=api_key, base_url=base_url, chat_model=model),
         global_information_planner=GlobalInformationPlanner(api_key=api_key, base_url=base_url, chat_model=model),
         image_generator=dummy,
@@ -660,18 +677,18 @@ def _build_novel_pipeline(working_dir: Path) -> Novel2MoviePipeline:
     )
 
 
-def _build_novel_render_pipeline(working_dir: Path, chat_model: Any, image_generator: Any, video_generator: Any, num_image_candidates: int = DEFAULT_IMAGE_CANDIDATES, aspect_ratio: str = "16:9") -> Novel2MoviePipeline:
-    api_key = llm_api_key()
+def _build_novel_render_pipeline(working_dir: Path, chat_model: Any, image_generator: Any, video_generator: Any, num_image_candidates: int = DEFAULT_IMAGE_CANDIDATES, aspect_ratio: str = "16:9", workspace_root: str | Path = ".") -> Novel2MoviePipeline:
+    api_key = llm_api_key(workspace_root)
     if not api_key:
         raise RuntimeError("VIMAX_LLM_API_KEY or configs/agent.local.yaml llm.api_key is required for novel rendering")
-    base_url = llm_base_url()
-    model = llm_model()
+    base_url = llm_base_url(workspace_root)
+    model = llm_model(workspace_root)
     script_pipeline = Script2VideoPipeline(chat_model=chat_model, image_generator=image_generator, video_generator=video_generator, working_dir=str(working_dir / "videos"), num_image_candidates=num_image_candidates, aspect_ratio=aspect_ratio)
     return Novel2MoviePipeline(
         novel_compressor=NovelCompressor(api_key=api_key, base_url=base_url, chat_model=model),
         event_extractor=EventExtractor(api_key=api_key, base_url=base_url, chat_model=model),
-        embeddings=_build_embedding_model(),
-        rerank_model=_build_reranker(),
+        embeddings=_build_embedding_model(workspace_root),
+        rerank_model=_build_reranker(workspace_root),
         scene_extractor=SceneExtractor(api_key=api_key, base_url=base_url, chat_model=model),
         global_information_planner=GlobalInformationPlanner(api_key=api_key, base_url=base_url, chat_model=model),
         image_generator=image_generator,
@@ -697,30 +714,6 @@ def _is_retryable_render_error(exc: Exception) -> bool:
     if "http 403" in text or "key limit exceeded" in text or "quota" in text:
         return False
     return True
-
-
-def _sanitize_error_text(text: str) -> str:
-    sanitized = text
-    for marker in ("workspaces/default/keys/",):
-        if marker in sanitized:
-            prefix, rest = sanitized.split(marker, 1)
-            key_id = []
-            for char in rest:
-                if char.isalnum() or char in "-_":
-                    key_id.append(char)
-                    continue
-                break
-            sanitized = prefix + marker + "<redacted>" + rest[len(key_id):]
-    if "sk-" in sanitized:
-        prefix, rest = sanitized.split("sk-", 1)
-        token = []
-        for char in rest:
-            if char.isalnum() or char in "-_":
-                token.append(char)
-                continue
-            break
-        sanitized = prefix + "sk-<redacted>" + rest[len(token):]
-    return sanitized
 
 
 def _write_render_status(working_dir: Path, *, status: str, payload: dict[str, Any]) -> None:
@@ -764,8 +757,9 @@ def _resolve_artifact_path(working_dir: Path, revision_target: str) -> Path:
     rel = Path(revision_target)
     if rel.is_absolute():
         raise ValueError(f"revision_target must be relative to session working_dir: {revision_target}")
-    path = (working_dir / rel).resolve()
-    if path != working_dir and working_dir not in path.parents:
+    root = working_dir.resolve()
+    path = (root / rel).resolve()
+    if path != root and root not in path.parents:
         raise ValueError(f"revision_target escapes session working_dir: {revision_target}")
     return path
 

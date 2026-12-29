@@ -50,8 +50,9 @@ def test_regenerate_image_uses_saved_prompt_and_only_replaces_keyframe(project):
     workspace, root, shot = project
     (shot / "first_frame_selector_output.json").write_text(json.dumps({"text_prompt": "Moonlit", "reference_image_path_and_text_pairs": []}))
     generator = Mock(generate_single_image=AsyncMock(return_value=output(b"new image")))
-    with patch("agent_runtime.config.image_num_candidates", return_value=1), patch("agent_runtime.vimax_adapters._build_image_generator", return_value=generator):
+    with patch("agent_runtime.config.image_num_candidates", return_value=1), patch("agent_runtime.vimax_adapters._build_image_generator", return_value=generator) as build_img:
         asyncio.run(render(root, shot, "image", "16:9", workspace))
+    build_img.assert_called_once_with(workspace)
     assert "Moonlit" in generator.generate_single_image.await_args.kwargs["prompt"]
     assert (shot / "first_frame.png").read_bytes() == b"new image"
     assert (shot / "video.mp4").read_bytes() == b"original clip"
@@ -60,11 +61,12 @@ def test_regenerate_image_uses_saved_prompt_and_only_replaces_keyframe(project):
 def test_clip_uses_current_inputs_and_retains_previous_take_on_failure(project):
     workspace, root, shot = project
     generator = Mock(generate_single_video=AsyncMock(side_effect=[output(b""), output(b"new clip")]))
-    with patch("agent_runtime.vimax_adapters._build_video_generator", return_value=generator):
+    with patch("agent_runtime.vimax_adapters._build_video_generator", return_value=generator) as build_vid:
         with pytest.raises(ActionError, match="empty"):
             asyncio.run(render(root, shot, "video", "16:9", workspace))
         assert (shot / "video.mp4").read_bytes() == b"original clip"
         asyncio.run(render(root, shot, "video", "16:9", workspace))
+    assert build_vid.call_args_list[0].args == (workspace,)
     assert generator.generate_single_video.await_args.kwargs == {
         "prompt": "Pan\nWind", "reference_image_paths": [str(shot / "first_frame.png")], "aspect_ratio": "16:9",
     }

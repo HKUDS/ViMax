@@ -42,8 +42,10 @@ def _sandbox(root: Path, output: Path, *, writable: bool) -> list[str]:
             args.extend(["--ro-bind", name, name])
     # Only a single, precreated regular file leaves the namespace. Build products are disposable.
     mount = "/out/image.png" if output.suffix == ".png" else "/out/video.mp4"
-    args.extend(["--ro-bind", str(root), "/project", "--chdir", "/project",
-                 "--bind" if writable else "--ro-bind", str(output), mount])
+    args.extend(["--ro-bind", str(root), "/project", "--chdir", "/project"])
+    if (root / ".adaptive").is_dir():
+        args.extend(["--tmpfs", "/project/.adaptive", "--remount-ro", "/project/.adaptive"])
+    args.extend(["--bind" if writable else "--ro-bind", str(output), mount])
     return args
 
 
@@ -97,13 +99,35 @@ def render_image(root: Path, entry: Path, target: Path) -> None:
         clean.replace(target)
 
 
-def render(root: Path, entry: Path, target: Path) -> tuple[str, bytes]:
-    with TemporaryDirectory(dir=target.parent, prefix=".render-") as tmp:
+def bash(root: Path, args: dict, target: Path | None = None) -> dict:
+    """Pi's BashOperations backend. Only an explicitly requested MP4 can persist."""
+    command = args["command"]
+    if not isinstance(command, str) or not command.strip() or "\x00" in command or len(command.encode()) > 100_000:
+        raise ValueError("Supply a Bash command of up to 100 KB. Save longer programs with write_file.")
+    timeout = args.get("timeout", 180)
+    if type(timeout) not in (int, float) or not 0 < timeout <= 180:
+        raise ValueError("Use a timeout between 0 and 180 seconds.")
+    with TemporaryDirectory(dir=target.parent if target else root, prefix=".shell-") as tmp:
         video = Path(tmp) / "video.mp4"
         video.touch()
-        _run(_sandbox(root, video, writable=True) + _program(root, entry), 180)
+        argv = _sandbox(root, video, writable=True) + ["bash", "--noprofile", "--norc", "-s"]
+        with TemporaryFile() as log:
+            try:
+                process = subprocess.run(argv, input=command.encode(), stdout=log, stderr=subprocess.STDOUT,
+                                         timeout=timeout, env={"PATH": os.environ["PATH"]})
+            except subprocess.TimeoutExpired:
+                raise ValueError("Bash command timed out.") from None
+            skipped = max(0, log.tell() - 48_000)
+            log.seek(skipped)
+            text = ("[output truncated]\n" if skipped else "") + log.read(48_000).decode(errors="replace")
+        status = process.returncode
+        reply = {"exitCode": status if status >= 0 else 128 - status, "text": text}
+        if status or target is None:
+            if not status and video.stat().st_size:
+                reply["text"] += "\nTemporary video discarded. Specify path to save a verified MP4."
+            return reply
         # Validate and sample the movie in a fresh namespace before replacing a previous take.
-        result = preview_video(root, video)
+        summary, frames = preview_video(root, video)
         # A procedural shot need not have an input still. Capture a preview from the
         # actual clip, refreshing on every retake without replacing a supplied keyframe.
         if target.name == "video.mp4" and not (target.parent / "first_frame.png").exists():
@@ -116,10 +140,10 @@ def render(root: Path, entry: Path, target: Path) -> tuple[str, bytes]:
             ], 30)
             poster.replace(target.parent / "preview.png")
         video.replace(target)
-        return result
+        return {**reply, "summary": summary, "frames": frames}
 
 
-def preview_video(root: Path, video: Path) -> tuple[str, bytes]:
+def probe_video(root: Path, video: Path):
     probe = _sandbox(root, video, writable=False)
     raw = _run(probe + ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                         "stream=codec_name,width,height,avg_frame_rate,duration,nb_frames",
@@ -132,6 +156,12 @@ def preview_video(root: Path, video: Path) -> tuple[str, bytes]:
         raise ValueError("Expected an MP4 video stream with duration and frame rate.") from exc
     if not 0 < seconds <= 600:
         raise ValueError("Write a playable MP4 up to 10 minutes long to /out/video.mp4.")
+    return stream, seconds, fps
+
+
+def preview_video(root: Path, video: Path) -> tuple[str, bytes]:
+    stream, seconds, fps = probe_video(root, video)
+    probe = _sandbox(root, video, writable=False)
     frames = _run(probe + ["ffmpeg", "-v", "error", "-threads", "2", "-i", "/out/video.mp4",
                            "-vf", f"fps=3/{seconds},scale=288:288:force_original_aspect_ratio=decrease,tile=3x1",
                            "-frames:v", "1", "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1"], 40)

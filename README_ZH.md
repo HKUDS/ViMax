@@ -18,7 +18,7 @@
     <img src="https://img.shields.io/badge/Python-3.12-00d9ff?style=flat-square&logo=python&logoColor=white&labelColor=1a1a2e">
 	<a href="https://github.com/astral-sh/uv"><img src="https://img.shields.io/badge/uv-Ready-ff6b6b?style=flat-square&logo=uv&logoColor=white&labelColor=1a1a2e"></a>
 	<img src="https://img.shields.io/badge/License-MIT-4ecdc4?style=flat-square&logo=opensourceinitiative&logoColor=white" alt="MIT License">
-    <a href="https://github.com/HKUDS/ViMax/releases/tag/v1.4.0"><img src="https://img.shields.io/badge/Version-v1.4.0-2563eb?style=flat-square&labelColor=1a1a2e" alt="ViMax v1.4.0"></a>
+    <a href="https://github.com/HKUDS/ViMax/releases/tag/v1.5.0"><img src="https://img.shields.io/badge/Version-v1.5.0-2563eb?style=flat-square&labelColor=1a1a2e" alt="ViMax v1.5.0"></a>
     <a href='https://www.youtube.com/@AI-Creator-is-here'><img src='https://img.shields.io/badge/YouTube-ff0000?style=flat-square&logo=youtube&logoColor=white&labelColor=1a1a2e' /></a>
     <a href='https://arxiv.org/abs/2606.07649'><img src='https://img.shields.io/badge/arXiv-2606.07649-b31b1b?style=flat-square&logo=arxiv&logoColor=white&labelColor=1a1a2e' /></a>
   </p>
@@ -35,7 +35,7 @@
 
 ## 为什么选择 ViMax？
 
-ViMax 把创意（Idea2Video）、剧本（Script2Video）或小说（Novel2Video）制成多镜头视频。它先规划故事和分镜，再在镜头间复用角色参考图和关键帧，让人物和场景在切换镜头后依然连贯。互不依赖的镜头可并行生成，最后按分镜顺序合成成片。通过 [ViMax 插件](integrations/README.md)，你自己的 Agent 可以和 ViMax 一起打磨剧本、查看分镜，等你确认后再开始渲染。
+ViMax 将一个创意、一段剧本或一部小说转化为连贯的多镜头视频。它自主规划故事、设计分镜，并通过共享角色与场景参考素材，保持跨镜头的视觉一致性。在 **Adaptive Mode** 下，ViMax 根据创作意图、视觉质量与成本预算，自主决定每个镜头的实现方式，灵活结合代码渲染、已有素材、图像生成与视频扩散。你可以随时审阅分镜、锁定满意的镜头，并进行局部修改，无需从头生成。通过 [ViMax 插件](integrations/README.md)，你自己的 Agent 也可以与 ViMax 协作，参与从剧本创作到最终成片的整个过程。
 
 [Web UI](#web-ui) · [快速开始](#quick-start)
 
@@ -43,14 +43,27 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## 动态
 
+- **2026-12-28** 修复直连 **MiniMax M4** 时多轮工具调用丢失上下文的问题（[#109](https://github.com/HKUDS/ViMax/pull/109)），加强 Web UI 文件访问与请求校验（[#112](https://github.com/HKUDS/ViMax/pull/112)），修复工作区配置读取问题并对错误信息中的密钥脱敏（[#120](https://github.com/HKUDS/ViMax/pull/120)）。
+- **2026-12-25** [**Adaptive Mode**](web/README.md#adaptive-mode) 现在可以按需调用 ViMax 的故事规划、机位设计和关键帧筛选工具，并行渲染相互独立的镜头。[Web UI](#web-ui) 中的三种模式各自保留项目和会话，点击对话左侧的时间线即可跳回任意一轮。
+- **2026-12-24** **ViMax 1.5.0** 推出 [**Adaptive Mode**](web/README.md#adaptive-mode)，成为 Web UI 新项目的默认创作模式。通用 Coding Agent 根据创作意图、视觉质量与预算，自主组合代码渲染、图像生成和视频扩散。支持 `@` 素材引用、多镜头联合生成，以及逐镜锁定与局部修改。
+- **2026-12-23** **Web UI** 在项目文件超过 400 个时仍可编辑和重新生成分镜。（[PR #101](https://github.com/HKUDS/ViMax/pull/101)）
+- **2026-12-22** **Script2Video** 优先生成其他机位依赖的关键帧。（[PR #108](https://github.com/HKUDS/ViMax/pull/108)）
+- **2026-12-21** **Idea2Video** 现在会逐场核对剧本，确认每个场景都有分镜、机位规划和镜头描述后，才开始生成角色图和渲染视频。（[PR #107](https://github.com/HKUDS/ViMax/pull/107)）
+- **2026-12-18** **ViMax 1.4.1** 在 **Code to Video** 生成首张图片或首段视频后锁定项目画幅，避免后续镜头混用横屏和竖屏。（[PR #104](https://github.com/HKUDS/ViMax/pull/104)）
 - **2026-12-17** **ViMax 1.4.0** 在 Web UI 中新增 [**Code to Video**](web/README.md#code-to-video) 模式。Pi 可以自行设计分镜，也可以修改已有分镜，再编写代码在本地逐镜渲染并合成影片，无需调用视频生成模型。
 - **2026-12-16** 提升渲染稳定性，修复机位依赖导致的死锁问题，并加强项目恢复时的机位树完整性校验。（[PR #100](https://github.com/HKUDS/ViMax/pull/100)）
-- **2026-12-15** 🎬 Web UI 聊天区顶部新增模式切换，默认选中 **Chat to Video**。
+- **2026-12-15** 🎬 Web UI 聊天区顶部新增模式切换。
 - **2026-12-14** 🛠️ 提升渲染稳定性，避免下载中断导致关键帧和视频片段残缺。（[PR #99](https://github.com/HKUDS/ViMax/pull/99)）
 - **2026-12-11** 🚀 **ViMax 1.3.0：** 在聊天中切换模型和画幅，随时补充指令；对话时可在侧栏查看剧本与分镜，修改单个镜头的提示词，只重新生成该镜头的关键帧或视频。新增脚本化 CLI、可选的 Bash 工具与提示词技能，并接入 Nano Banana 3、HappyWan 和 MiniMax M4。
 - **2026-12-06** 🎬 新增 **MiniMax H3 Max** 视频模型，支持文生视频和图生视频，可指定首尾关键帧。
+
+<details>
+<summary>往期动态</summary>
+
 - **2026-07-20** 🚀 **ViMax v1.2.0** 发布 Web UI，支持命名项目、Agent Loop 对话、产物与分镜预览、渲染检查点、文件上传、供应商设置和深色模式。
 - **2026-07-17** 🎬 新增 OpenRouter GPT Image 2 图像生成与 Seedance 2.0 Fast 视频生成支持。
+
+</details>
 
 ## 视频演示
 
@@ -77,28 +90,19 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
   <video src="https://github.com/user-attachments/assets/2624a3f0-9f66-4fa4-b527-45c0ea0353fc" controls width="100%"></video>
 </td>
 </tr>
-<tr>
-<td align="center" width="33%">
-  <video src="https://github.com/user-attachments/assets/5dbb80f7-aff0-4211-940c-a898f91fb80c" controls width="100%"></video>
-</td>
-<td align="center" width="33%">
-  <video src="https://github.com/user-attachments/assets/cc0b0bcd-e7db-4839-950b-0b03949637bd" controls width="100%"></video>
-</td>
-<td align="center" width="33%">
-  <video src="https://github.com/user-attachments/assets/85919b59-80f0-461a-af7e-a93d3fb412fc" controls width="100%"></video>
-</td>
-</tr>
 </table>
 
 ## Web UI
 
 <div align="center">
-  <img src="assets/vimax-workspace-storyboard.png" width="100%" alt="深色模式下的 ViMax：左侧为项目列表，中间是聊天输入栏，右侧已展开分镜面板">
+  <img src="assets/vimax-web-ui-adaptive.png" width="100%" alt="ViMax 的 Adaptive Mode 工作区：左侧为项目列表，中间是创作输入框，右侧为分镜面板">
 </div>
 
 在浏览器中与 ViMax 对话，查看项目产物、逐镜预览分镜并跟踪渲染进度。
 
-切换到 [Code to Video 模式](web/README.md#code-to-video)，Pi 可以修改剧本、生成或编辑参考图，并编写代码在本地渲染成片，无需调用视频生成模型。
+新项目默认使用 [Adaptive Mode](web/README.md#adaptive-mode)。用 `@` 指定参考素材，Pi 可以自主选择代码渲染、复用素材，或调用付费模型生成图片和视频。在 Storyboard 中可以预览不同版本，锁定满意的镜头。
+
+选择 **Workflow Mode** 使用原有 ViMax 流程，或切换到 [Code to Video](web/README.md#code-to-video)，不调用视频生成模型，在本地编写代码渲染成片。
 
 <a name="quick-start"></a>
 
@@ -134,7 +138,7 @@ image_selection:
 <details>
 <summary>使用终端或浏览器界面</summary>
 
-两种界面共用项目配置和会话。安装 Node.js 18 或更高版本后，选择需要的界面即可；每个工作区、每个 ViMax 版本只需安装一次界面依赖。
+两种界面共用项目配置和会话。Adaptive 和 Code to Video 需要 Node.js 22.19 或更高版本，Workflow Mode 需要 Node.js 18 或更高版本。每个工作区、每个 ViMax 版本只需安装一次界面依赖。
 
 **终端**
 

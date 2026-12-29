@@ -9,6 +9,11 @@ it('recognizes workflow narratives without listing prompts, shot files or upload
   expect(label('experimental/story.md')).toBe('Code to Video story');
   expect(label('experimental/draft_script.json')).toBe('First draft');
   expect(label('experimental/revision_notes.md')).toBe('Revision notes');
+  expect(label('adaptive/novels/123abc/outline.md')).toBe('Novel outline');
+  expect(label('adaptive/plans/123abc/outline.md')).toBe('Narrative draft');
+  expect(label('adaptive/plans/123abc/scene_2.json')).toBe('Draft · Scene 2');
+  expect(label('adaptive/novels/123abc/event_4.json')).toBe('Novel draft · Event 4');
+  expect(label('adaptive/novels/123abc/synopsis.txt')).toBe('Novel synopsis');
   expect(label('experimental/scene_0/shots/1/first_frame_selector_output.json')).toBeUndefined();
   expect(label('novel2video/scenes/event_2/scene_0.json')).toBe('Event 3 · Scene 1');
   for (const p of ['uploads/script.json','idea2video/scene_0/storyboard.json','idea2video/characters.json']) expect(label(p)).toBeUndefined();

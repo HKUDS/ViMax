@@ -106,6 +106,12 @@ class CameraTreeResponse(BaseModel):
 
 
 
+def transition_prompt(first_shot_visual_desc: str, second_shot_visual_desc: str) -> str:
+    return ("Two shots. The transition between the shots is a cut to. The style of the two shots should be consistent."
+            f"\nThe first shot description: {first_shot_visual_desc}."
+            f"\nThe second shot description: {second_shot_visual_desc}.")
+
+
 class CameraImageGenerator:
 
     def __init__(
@@ -170,9 +176,7 @@ class CameraImageGenerator:
         progress=None,
     ) -> VideoOutput:
 
-        prompt = f"Two shots. The transition between the shots is a cut to. The style of the two shots should be consistent."
-        prompt += f"\nThe first shot description: {first_shot_visual_desc}."
-        prompt += f"\nThe second shot description: {second_shot_visual_desc}."
+        prompt = transition_prompt(first_shot_visual_desc, second_shot_visual_desc)
         reference_image_paths = [first_shot_ff_path]
         video_output = await self.video_generator.generate_single_video(
             prompt=prompt,

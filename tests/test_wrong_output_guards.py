@@ -4,7 +4,8 @@ import asyncio
 import os
 import tempfile
 import unittest
-from unittest.mock import AsyncMock, MagicMock
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from agents.reference_image_selector import select_pairs_by_indices
 from agents.storyboard_artist import validate_char_idxs
@@ -53,6 +54,35 @@ class TestPriorityShotIdxs(unittest.TestCase):
             Camera(idx=2, active_shot_idxs=[9], parent_cam_idx=0, parent_shot_idx=7),
         ]
         self.assertEqual(_collect_priority_shot_idxs(camera_tree), [7])
+
+    def test_render_schedules_the_referenced_shot_before_other_frames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pipeline = Script2VideoPipeline(MagicMock(), None, None, tmp)
+            shots = [_shot(idx, camera) for idx, camera in enumerate([1, 1, 1, 0])]
+            cameras = [
+                Camera(idx=1, active_shot_idxs=[0, 1, 2]),
+                Camera(idx=0, active_shot_idxs=[3], parent_cam_idx=1, parent_shot_idx=2),
+            ]
+            pipeline.design_storyboard = AsyncMock(return_value=shots)
+            pipeline.decompose_visual_descriptions = AsyncMock(return_value=shots)
+            pipeline.construct_camera_tree = AsyncMock(return_value=cameras)
+            pipeline.generate_frame_for_single_shot = AsyncMock()
+            pipeline.generate_video_for_single_shot = AsyncMock()
+            for idx in (0, 3):
+                frame = Path(tmp) / "shots" / str(idx) / "first_frame.png"
+                frame.parent.mkdir(parents=True)
+                frame.touch()
+                pipeline.frame_events[idx] = {"first_frame": asyncio.Event()}
+
+            with patch("pipelines.script2video_pipeline.concatenate_video_files") as concatenate:
+                asyncio.run(pipeline("script", "req", "style", characters=[], character_portraits_registry={}))
+
+            frames = pipeline.generate_frame_for_single_shot.await_args_list
+            self.assertEqual([call.kwargs["shot_idx"] for call in frames], [2, 1])
+            concatenate.assert_called_once_with(
+                [os.path.join(tmp, "shots", str(idx), "video.mp4") for idx in range(4)],
+                os.path.join(tmp, "final_video.mp4"),
+            )
 
 
 class TestEventDictsAreInstanceState(unittest.TestCase):

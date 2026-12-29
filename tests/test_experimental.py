@@ -39,6 +39,47 @@ def test_current_project_only(project):
         tool("vimax_render_video")
 
 
+@pytest.mark.parametrize("media", [
+    "scene_0/shots/0/first_frame.png", "scene_0/shots/0/video.mp4", "final_video.mp4",
+    "still.JPEG", "animation.gif", "clip.webm", "clip.mov",
+])
+def test_project_ratio_locks_after_rendering(project, media):
+    root, tool = project
+    tool("write_file", path="experimental/script.md", content="A sunrise.")
+    (root / "uploads").mkdir()
+    (root / "uploads/ref.png").touch()
+    assert tool("begin", aspectRatio="9:16")["ratio"] == "9:16"
+
+    rendered = root / "experimental" / media
+    rendered.parent.mkdir(parents=True, exist_ok=True)
+    rendered.touch()
+    with pytest.raises(ValueError, match="already has rendered media"):
+        tool("begin", aspectRatio="16:9")
+    assert tool("begin")["ratio"] == "9:16"
+    assert tool("begin", aspectRatio="9:16")["ratio"] == "9:16"
+
+
+@pytest.mark.parametrize("path", [".render-stopped/video.mp4", ".cover.png.thumb.jpg", "clip.mp4/script.py"])
+def test_scratch_files_and_directories_do_not_lock_the_ratio(project, path):
+    root, tool = project
+    scratch = root / "experimental" / path
+    scratch.parent.mkdir(parents=True)
+    scratch.touch()
+    assert tool("begin", aspectRatio="9:16")["ratio"] == "9:16"
+
+
+def test_linked_media_does_not_lock_the_ratio(project):
+    root, tool = project
+    uploads = root / "uploads"
+    uploads.mkdir()
+    (uploads / "ref.png").touch()
+    output = root / "experimental"
+    output.mkdir()
+    (output / "ref.png").symlink_to(uploads / "ref.png")
+    (output / "refs").symlink_to(uploads, target_is_directory=True)
+    assert tool("begin", aspectRatio="9:16")["ratio"] == "9:16"
+
+
 def test_optional_planning_steps_accept_agent_revisions(project, monkeypatch):
     from agents import Screenwriter, CharacterExtractor, StoryboardArtist
     from agent_runtime import vimax_adapters
@@ -94,15 +135,15 @@ def test_storyboard_is_required_but_not_the_planning_tools(project):
     shot = "experimental/scene_0/shots/0/video.mp4"
     tool("write_file", path=entry, content="exit 1")
     with pytest.raises(ValueError, match="storyboard"):
-        tool("render_code", entry=entry, path="experimental/final_video.mp4")
+        tool("bash", command=f"bash {entry}", path="experimental/final_video.mp4")
     write_plan(tool, [{"name": "Keeper"}])
     with pytest.raises(ValueError, match="character_portraits/0"):
-        tool("render_code", entry=entry, path=shot)
+        tool("bash", command=f"bash {entry}", path=shot)
     with pytest.raises(ValueError, match="listed shot"):
-        tool("render_code", entry=entry, path="experimental/other.mp4")
+        tool("bash", command=f"bash {entry}", path="experimental/other.mp4")
     write_plan(tool)
     with pytest.raises(ValueError, match="shots/0/video.mp4"):
-        tool("render_code", entry=entry, path="experimental/final_video.mp4")
+        tool("bash", command=f"bash {entry}", path="experimental/final_video.mp4")
     board = "experimental/scene_0/storyboard.json"
     before = (root / board).read_text()
     for broken in ['{}', '[{"idx":0,"visual_desc":" "}]', '[{"idx":0,"description":"A"},{"idx":0,"description":"B"}]']:
@@ -111,7 +152,7 @@ def test_storyboard_is_required_but_not_the_planning_tools(project):
     assert (root / board).read_text() == before
     tool("write_file", path=board, content='[{"idx":2,"description":"New ending"}]')
     with pytest.raises(ValueError, match="listed shot"):
-        tool("render_code", entry=entry, path=shot)
+        tool("bash", command=f"bash {entry}", path=shot)
 
 
 def test_no_host_shell_fallback(project, monkeypatch):
@@ -120,8 +161,21 @@ def test_no_host_shell_fallback(project, monkeypatch):
     write_plan(tool)
     tool("write_file", path="experimental/scene.sh", content="touch SHOULD_NOT_RUN")
     with pytest.raises(ValueError, match="bubblewrap"):
-        tool("render_code", entry="experimental/scene.sh", path="experimental/scene_0/shots/0/video.mp4")
+        tool("bash", command="bash experimental/scene.sh", path="experimental/scene_0/shots/0/video.mp4")
     assert not (root / "SHOULD_NOT_RUN").exists()
+
+
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="Needs Linux user namespaces")
+def test_bash_commands_before_planning(project, monkeypatch):
+    root, tool = project
+    monkeypatch.setenv("VIMAX_LLM_API_KEY", "not-for-the-shell")
+    command = 'test -z "$VIMAX_LLM_API_KEY" && ! touch /project/probe && pwd && printf ok >&2; exit 7'
+    result = tool("bash", command=command)
+    assert result["exitCode"] == 7
+    assert "/project\nok" in result["text"]
+    assert not (root / "probe").exists()
+    with pytest.raises(ValueError, match="timeout"):
+        tool("bash", command="exit 0", timeout=999)
 
 
 @pytest.mark.skipif(not shutil.which("bwrap"), reason="Needs Linux user namespaces and FFmpeg")
@@ -146,17 +200,17 @@ ffmpeg -loglevel error -y -f lavfi -i testsrc2=s=320x180:d=1 -threads 2 -pix_fmt
     entry, path = "experimental/scene.sh", "experimental/final_video.mp4"
     tool("write_file", path=entry, content=source)
     clip = "experimental/scene_0/shots/0/video.mp4"
-    tool("render_code", entry=entry, path=clip)
+    tool("bash", command=f"bash {entry}", path=clip)
     with Image.open((root / clip).with_name("preview.png")) as image:
         assert image.width > 0
     tool("write_file", path=entry, content=f"ffmpeg -y -i {clip} -c copy /out/video.mp4")
-    movie = tool("render_code", entry=entry, path=path)
+    movie = tool("bash", command=f"bash {entry}", path=path)
     assert (root / path).with_name(".final_video.mp4.thumb.jpg").is_file()
     assert "320x180" in movie["text"] and movie["image"].startswith("data:image/jpeg;base64,")
-    assert tool("preview_render", path=path)["text"] == movie["text"]
+    assert movie["text"].endswith(tool("preview_render", path=path)["text"])
     assert not (root / "experimental/bad").exists()
     previous = (root / path).read_bytes()
     tool("write_file", path=entry, content="echo not-a-movie >/out/video.mp4")
     with pytest.raises(ValueError):
-        tool("render_code", entry=entry, path=path)
+        tool("bash", command=f"bash {entry}", path=path)
     assert (root / path).read_bytes() == previous

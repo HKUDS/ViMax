@@ -1,4 +1,4 @@
-import {createReadStream, existsSync} from 'node:fs';
+import {constants as fsConstants, createReadStream, existsSync, lstatSync, realpathSync} from 'node:fs';
 import {mkdir, open, readFile, rename, writeFile} from 'node:fs/promises';
 import {pipeline} from 'node:stream/promises';
 import {createServer} from 'node:http';
@@ -12,7 +12,8 @@ import {
   appRoot,
   artifactContentType,
   deleteSession,
-  listSessionArtifacts,
+  isEditableShotPath,
+  readSessionArtifacts,
   nextGenerating,
   readSessionHistory,
   readSessionState,
@@ -34,6 +35,7 @@ async function skillsEnabled() {
 const isDev = process.argv.includes('--dev');
 const host = process.env.VIMAX_WEB_HOST || '127.0.0.1';
 const port = Number(process.env.VIMAX_WEB_PORT || 4173);
+const publicOrigin = process.env.VIMAX_WEB_ORIGIN ? new URL(process.env.VIMAX_WEB_ORIGIN).origin : null;
 const configuredUploadLimit = Number(process.env.VIMAX_WEB_UPLOAD_MAX_BYTES || 100 * 1024 * 1024);
 const uploadMaxBytes = Number.isFinite(configuredUploadLimit) && configuredUploadLimit > 0
   ? configuredUploadLimit
@@ -54,8 +56,19 @@ const steerReplies = new Map();
 let vite = null;
 
 const server = createServer(async (request, response) => {
-  const url = new URL(request.url || '/', `http://${request.headers.host || `${host}:${port}`}`);
+  let url;
   try {
+    const base = new URL(`http://${request.headers.host || `${host}:${port}`}`);
+    url = new URL(request.url || '/', base);
+    if (url.origin !== base.origin) return sendJson(response, 400, {error: 'Invalid request target.'});
+  } catch {
+    return sendJson(response, 400, {error: 'Invalid request URL.'});
+  }
+  try {
+    if (url.pathname.startsWith('/api/') && !['GET', 'HEAD'].includes(request.method || 'GET') && isCrossOriginRequest(request, url)) {
+      return sendJson(response, 403, {error: 'Cross-origin requests are not allowed.'});
+    }
+    const isJson = request.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() === 'application/json';
     if (url.pathname === '/api/events' && request.method === 'GET') {
       return await openEventStream(request, response, url.searchParams.get('session') || '');
     }
@@ -72,9 +85,8 @@ const server = createServer(async (request, response) => {
       return sendJson(response, 200, {enabled, ...JSON.parse(stdout)});
     }
     if (url.pathname === '/api/skills' && request.method === 'PUT') {
-      if (!request.headers['content-type']?.startsWith('application/json') ||
-          (request.headers.origin && request.headers.origin !== url.origin)) return sendJson(response, 403, {error: 'Expected same-origin JSON.'});
-      const {enabled} = JSON.parse((await readBinaryBody(request, 1024)).toString());
+      if (!isJson) return sendJson(response, 403, {error: 'Expected same-origin JSON.'});
+      const {enabled} = await readJsonBody(request, 1024);
       if (typeof enabled !== 'boolean') return sendJson(response, 400, {error: 'Expected enabled to be true or false.'});
       await mkdir(path.dirname(skillPreference), {recursive: true});
       const temp = skillPreference + '.' + randomUUID() + '.tmp';
@@ -111,22 +123,35 @@ const server = createServer(async (request, response) => {
       return sendJson(response, 200, {messages: await readSessionHistory(repoRoot, url.searchParams.get('session') || '')});
     }
     if (url.pathname === '/api/artifacts' && request.method === 'GET') {
-      return sendJson(response, 200, {artifacts: await listSessionArtifacts(repoRoot, url.searchParams.get('session') || '')});
+      return sendJson(response, 200, await readSessionArtifacts(repoRoot, url.searchParams.get('session') || ''));
     }
     if (url.pathname === '/api/artifact' && request.method === 'GET') {
       return await streamArtifact(request, response, url.searchParams.get('session') || '', url.searchParams.get('path') || '');
     }
+    if (url.pathname === '/api/adaptive' && request.method === 'POST') {
+      if (!isJson) return sendJson(response, 403, {error: 'Expected same-origin JSON.'});
+      const body = await readJsonBody(request);
+      const {sessionId, action} = body;
+      if (!['state', 'confirm', 'compose', 'lock', 'select', 'dismiss'].includes(action)) return sendJson(response, 400, {error: 'Unknown action.'});
+      await requireProjectMode(sessionId, 'adaptive');
+      if (pending?.sessionId === sessionId && action !== 'state') return sendJson(response, 409, {error: 'Wait for the active turn.'});
+      const {command, args} = pythonCommand();
+      const job = execFileAsync(command, [...args, '-m', 'agent_runtime.experimental'], {
+        cwd: repoRoot, env: {...process.env, PYTHONPATH: pythonPath}, timeout: 300_000, maxBuffer: 16 << 20,
+      });
+      job.child.stdin.on('error', () => {});
+      job.child.stdin.end(JSON.stringify({name: 'adaptive_ui', mode: 'adaptive', sessionId, args: body}));
+      const result = JSON.parse((await job).stdout);
+      return sendJson(response, result.error ? 422 : 200, result);
+    }
     if (url.pathname === '/api/shot-actions' && request.method === 'POST') {
-      if (!request.headers['content-type']?.startsWith('application/json') ||
-          (request.headers.origin && request.headers.origin !== url.origin)) {
-        return sendJson(response, 403, {error: 'Expected a same-origin JSON request.'});
-      }
-      const body = JSON.parse((await readBinaryBody(request, 512_000)).toString('utf8'));
+      if (!isJson) return sendJson(response, 403, {error: 'Expected same-origin JSON.'});
+      const body = await readJsonBody(request, 512_000);
       const {sessionId, shot, action} = body;
-      if (typeof shot !== 'string' || !/^(script2video|idea2video\/scene_\d+|novel2video\/videos\/event_\d+\/scene_\d+)\/shots\/\d+$/.test(shot) ||
-          !['edit', 'image', 'video'].includes(action)) return sendJson(response, 400, {error: 'Invalid shot action.'});
-      const state = await readSessionState(repoRoot);
-      if (!state.sessions.some(s => s.sessionId === sessionId)) return sendJson(response, 404, {error: 'Project not found.'});
+      if (!isEditableShotPath(shot) || !['edit', 'image', 'video'].includes(action)) {
+        return sendJson(response, 400, {error: 'Invalid shot action.'});
+      }
+      await requireProjectMode(sessionId, 'chat');
       if (pending || opening || savingConfig || shotAction) return sendJson(response, 409, {error: 'Wait for the current operation to finish.'});
       shotAction = {sessionId, shot, action};
       const notify = () => broadcast({type: 'shot_action', shotAction}, sessionId);
@@ -154,12 +179,11 @@ const server = createServer(async (request, response) => {
     if (url.pathname === '/api/agent/start' && request.method === 'POST') {
       const body = await readJsonBody(request);
       const mode = body.mode ?? 'chat';
-      if (!['chat', 'experimental'].includes(mode)) return sendJson(response, 400, {error: 'Invalid creation mode.'});
-      if (mode === 'experimental') {
-        if (!request.headers['content-type']?.startsWith('application/json') ||
-            (request.headers.origin && request.headers.origin !== url.origin)) return sendJson(response, 403, {error: 'Expected same-origin JSON.'});
+      if (!['chat', 'experimental', 'adaptive'].includes(mode)) return sendJson(response, 400, {error: 'Invalid creation mode.'});
+      if (mode !== 'chat') {
+        if (!isJson) return sendJson(response, 403, {error: 'Expected same-origin JSON.'});
         const [major, minor] = process.versions.node.split('.').map(Number);
-        if (major < 22 || (major === 22 && minor < 19)) return sendJson(response, 409, {error: 'Code to Video requires Node.js 22.19 or newer.'});
+        if (major < 22 || (major === 22 && minor < 19)) return sendJson(response, 409, {error: 'Code to Video and Adaptive Mode require Node.js 22.19 or newer.'});
         if (!existsSync(path.join(webRoot, 'node_modules/@earendil-works/pi-coding-agent/package.json'))) {
           return sendJson(response, 409, {error: 'Install Pi in web with npm install --include=optional.'});
         }
@@ -175,8 +199,7 @@ const server = createServer(async (request, response) => {
     if (url.pathname === '/api/messages' && request.method === 'POST') {
       const body = await readJsonBody(request);
       if ((body.mode ?? 'chat') !== activeMode) return sendJson(response, 409, {error: 'Creation mode changed. Reconnect to the project.'});
-      if (activeMode === 'experimental' && (!request.headers['content-type']?.startsWith('application/json') ||
-          (request.headers.origin && request.headers.origin !== url.origin))) return sendJson(response, 403, {error: 'Expected same-origin JSON.'});
+      if (activeMode !== 'chat' && !isJson) return sendJson(response, 403, {error: 'Expected same-origin JSON.'});
       const text = String(body.text || '').trim();
       if (!text) return sendJson(response, 400, {error: 'Message text is required'});
       if (/[\r\n]/.test(text)) return sendJson(response, 400, {error: 'Expected a single prompt line'});
@@ -197,7 +220,8 @@ const server = createServer(async (request, response) => {
       pending = {sessionId: activeSessionId, mode: activeMode, text: String(body.displayText || text), events: []};
       turnVersion++;
       broadcast({type: 'user_message', message: pending.text});
-      agentProcess.stdin.write(JSON.stringify({kind: 'prompt', text, configVersion, sessionId: activeSessionId, aspectRatio: body.aspectRatio, skills}) + '\n');
+      agentProcess.stdin.write(JSON.stringify({kind: 'prompt', text, configVersion, sessionId: activeSessionId,
+        aspectRatio: body.aspectRatio, skills, policy: activeMode === 'adaptive' ? body.policy : undefined}) + '\n');
       return sendJson(response, 202, {ok: true});
     }
     if (url.pathname === '/api/agent/stop' && request.method === 'POST') {
@@ -223,6 +247,7 @@ const server = createServer(async (request, response) => {
     if (response.destroyed) return;
     if (response.headersSent) return response.destroy();
     const status = Number(error?.statusCode) || 500;
+    if (status === 413) response.setHeader('Connection', 'close');
     sendJson(response, status, {error: error instanceof Error ? error.message : String(error)});
   }
 });
@@ -242,15 +267,22 @@ server.listen(port, host, () => {
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
+async function requireProjectMode(sessionId, mode) {
+  const {sessions} = await readSessionState(repoRoot);
+  const project = sessions.find(s => s.sessionId === sessionId);
+  if (!project) throw Object.assign(new Error('Project not found.'), {statusCode: 404});
+  if (project.creationMode !== mode) {
+    throw Object.assign(new Error('This project belongs to a different creation mode.'), {statusCode: 409});
+  }
+}
+
 async function startAgent({newSession, sessionId, projectName = '', mode}) {
   if (shotAction) throw Object.assign(new Error('Wait for the shot action to finish.'), {statusCode: 409});
   if (savingConfig) throw Object.assign(new Error('Settings are being saved'), {statusCode: 409});
   if (newSession && sessionId) throw new Error('Choose either a new or existing session');
   if (!newSession && !sessionId) throw Object.assign(new Error('A project is required'), {statusCode: 400});
   if (!newSession && agentProcess && activeSessionId === sessionId && mode === activeMode) return opening?.promise ?? sessionId;
-  if (!newSession && mode === 'experimental' && !(await readSessionState(repoRoot)).sessions.some(s => s.sessionId === sessionId)) {
-    throw Object.assign(new Error('Project not found'), {statusCode: 404});
-  }
+  if (!newSession) await requireProjectMode(sessionId, mode);
   if (pending || opening) throw Object.assign(new Error('Another project is running. Wait for it to finish or stop it first.'), {statusCode: 409});
   stopAgent('switch');
   const {command, args} = agentCommand();
@@ -262,9 +294,9 @@ async function startAgent({newSession, sessionId, projectName = '', mode}) {
   activeSessionId = sessionId;
   activeMode = mode;
   const agentEntry = process.env.VIMAX_AGENT_ENTRY || 'main_agent.py';
-  const experiment = mode === 'experimental';
+  const experiment = mode !== 'chat';
   const workerArgs = experiment
-    ? [path.join(webRoot, 'experimental.mjs'), JSON.stringify({sessionId, projectName, python: pythonCommand()})]
+    ? [path.join(webRoot, 'experimental.mjs'), JSON.stringify({sessionId, projectName, mode, python: pythonCommand()})]
     : [...args, agentEntry, '--jsonl', '--stdin-repl', '--web-bridge', ...sessionArgs];
   const child = spawn(experiment ? process.execPath : command, workerArgs, {
     cwd: repoRoot,
@@ -373,13 +405,13 @@ function rememberEvent(turn, event) {
   if (type === 'token') entry = {type, turn_id, delta: event.delta};
   if (type === 'tool_start') entry = {type, turn_id, tool: {id: event.tool?.id, name: event.tool?.name}};
   if (type === 'tool_result') {
-    const {name, ok, content} = event.tool_result || {};
-    entry = {type, turn_id, tool_result: {name, ok, content: ok ? '' : String(content || '').slice(0, 512)}};
+    const {id, name, ok, content} = event.tool_result || {};
+    entry = {type, turn_id, tool_result: {id, name, ok, content: ok ? '' : String(content || '').slice(0, 512)}};
   }
   if (type === 'tool_progress') {
-    entry = {type, turn_id, tool: {name: event.tool?.name}, progress: {stage: event.progress?.stage, message: event.progress?.message}};
+    entry = {type, turn_id, tool: {id: event.tool?.id, name: event.tool?.name}, progress: {stage: event.progress?.stage, message: event.progress?.message}};
     const last = turn.events.at(-1);
-    if (last?.type === type && last.tool.name === entry.tool.name) turn.events.pop();
+    if (last?.type === type && last.tool.name === entry.tool.name && last.tool.id === entry.tool.id) turn.events.pop();
   }
   if (type === 'prompt_trace') entry = {type, turn_id, prompt_trace: {totals: event.prompt_trace?.totals}};
   if (type === 'error') entry = {type, turn_id, message: event.message};
@@ -489,22 +521,40 @@ function splitArgs(value) {
   return value.split(/\s+/).map((part) => part.trim()).filter(Boolean);
 }
 
-async function readJsonBody(request) {
-  const chunks = [];
-  for await (const chunk of request) chunks.push(chunk);
-  if (!chunks.length) return {};
-  const text = Buffer.concat(chunks).toString('utf8');
-  if (text.length > 1_000_000) throw new Error('Request body is too large');
-  return JSON.parse(text);
+function isCrossOriginRequest(request, url) {
+  const origin = request.headers.origin;
+  if (origin !== undefined && (origin === 'null' || origin !== (publicOrigin ?? url.origin))) return true;
+  const fetchSite = request.headers['sec-fetch-site'];
+  if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') return true;
+  return false;
 }
 
-async function readBinaryBody(request, maxBytes) {
+const JSON_MAX_BYTES = 1_000_000;
+
+async function readJsonBody(request, maxBytes = JSON_MAX_BYTES) {
+  const declaredSize = Number(request.headers['content-length'] || 0);
+  if (Number.isFinite(declaredSize) && declaredSize > maxBytes) {
+    throw Object.assign(new Error('Request body is too large'), {statusCode: 413});
+  }
+  const raw = await readBinaryBody(request, maxBytes, 'Request body is too large');
+  if (!raw.byteLength) return {};
+  try {
+    const body = JSON.parse(raw.toString('utf8'));
+    if (body && typeof body === 'object' && !Array.isArray(body)) return body;
+  } catch {
+    throw Object.assign(new Error('Invalid JSON request body'), {statusCode: 400});
+  }
+  throw Object.assign(new Error('Expected a JSON object'), {statusCode: 400});
+}
+
+async function readBinaryBody(request, maxBytes, limitMessage = `File exceeds the ${formatByteLimit(maxBytes)} upload limit`) {
   const chunks = [];
   let size = 0;
-  for await (const chunk of request) {
+  // Preserve the socket long enough to send a 413 for an oversized chunked body.
+  for await (const chunk of request.iterator({destroyOnReturn: false})) {
     size += chunk.length;
     if (size > maxBytes) {
-      const error = new Error(`File exceeds the ${formatByteLimit(maxBytes)} upload limit`);
+      const error = new Error(limitMessage);
       error.statusCode = 413;
       throw error;
     }
@@ -527,11 +577,11 @@ async function streamArtifact(request, response, sessionId, relativePath) {
   const filePath = resolveArtifactPath(repoRoot, sessionId, relativePath);
   let handle;
   try {
-    handle = await open(filePath, 'r');
+    handle = await open(filePath, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
     const info = await handle.stat();
     if (!info.isFile()) return sendJson(response, 404, {error: 'Artifact not found'});
-    // Project SVGs are editable source, not trusted site assets.
-    const contentType = /\.svg$/i.test(filePath) ? 'text/plain; charset=utf-8' : artifactContentType(filePath);
+    // Project source files are not trusted site assets.
+    const contentType = /\.(svg|html|js|css)$/i.test(filePath) ? 'text/plain; charset=utf-8' : artifactContentType(filePath);
     const headers = {'Content-Type': contentType, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=60', 'Accept-Ranges': 'bytes'};
     const range = request.headers.range;
     let start = 0, end = info.size - 1;
@@ -553,7 +603,8 @@ async function streamArtifact(request, response, sessionId, relativePath) {
   } catch (error) {
     if (response.destroyed) return;
     if (response.headersSent) return response.destroy();
-    if (error.code === 'ENOENT') return sendJson(response, 404, {error: 'Artifact not found'});
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return sendJson(response, 404, {error: 'Artifact not found'});
+    if (error.code === 'ELOOP') return sendJson(response, 403, {error: 'Artifact path escapes the active session'});
     throw error;
   } finally {
     await handle?.close();
@@ -562,10 +613,14 @@ async function streamArtifact(request, response, sessionId, relativePath) {
 
 async function serveProductionApp(response, pathname) {
   const requested = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
-  const candidate = path.resolve(webRoot, 'dist', requested);
   const distRoot = path.resolve(webRoot, 'dist');
-  const safeCandidate = candidate.startsWith(`${distRoot}${path.sep}`) ? candidate : path.join(distRoot, 'index.html');
-  const filePath = existsSync(safeCandidate) ? safeCandidate : path.join(distRoot, 'index.html');
+  const candidate = path.resolve(distRoot, requested);
+  const filePath = candidate.startsWith(`${distRoot}${path.sep}`) && existsSync(candidate)
+    ? candidate : path.join(distRoot, 'index.html');
+  if (!lstatSync(filePath, {throwIfNoEntry: false})?.isFile() ||
+      !realpathSync(filePath).startsWith(`${realpathSync(distRoot)}${path.sep}`)) {
+    return sendJson(response, 404, {error: 'Not found'});
+  }
   const body = await readFile(filePath);
   response.writeHead(200, {'Content-Type': artifactContentType(filePath)});
   response.end(body);
