@@ -133,6 +133,48 @@ class AgentLoopTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(marker, json.dumps([events, loop.history]))
             self.assertNotIn(marker, (index.logs_dir / "loop_history.jsonl").read_text())
 
+    async def test_malformed_calls_return_errors_without_running_default_actions(self):
+        requests = []
+        executed = []
+
+        def respond(request):
+            requests.append(json.loads(request.content))
+            if len(requests) == 1:
+                calls = [
+                    {"id": call_id, "type": "function", "function": {"name": name, "arguments": arguments}}
+                    for call_id, name, arguments in [
+                        ("bad-json", "render", "{"),
+                        ("array", "render", "[]"),
+                        ("null", "render", "null"),
+                        ("no-name", None, "{}"),
+                        ("ok", "render", "{}"),
+                    ]
+                ]
+                message = {"tool_calls": calls}
+            else:
+                message = {"content": "done"}
+            return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", **message}}]})
+
+        def render(args):
+            executed.append(args)
+            return ToolResult("render", True, "ok")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            index = SessionIndex(tmp)
+            registry = ToolRegistry([ToolSpec("render", "Render", render, schema={})])
+            async with AsyncOpenAI(api_key="test", http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond))) as client:
+                with patch("agent_runtime.llm.AsyncOpenAI", return_value=client):
+                    llm = OpenAICompatibleLLM(model="test", api_key="test")
+                loop = AgentLoop(index, PromptBuilder(f"{tmp}/prompts", index, registry), registry, ToolExecutor(registry, index), llm)
+                events = [event async for event in loop.stream_events("render")]
+            self.assertEqual(executed, [{}])
+            self.assertEqual(len(requests), 2)
+            replies = [m for m in requests[1]["messages"] if m["role"] == "tool"]
+            self.assertEqual([m["tool_call_id"] for m in replies], ["bad-json", "array", "null", "no-name", "ok"])
+            self.assertEqual([json.loads(m["content"])["ok"] for m in replies], [False] * 4 + [True])
+            self.assertTrue(all(m["name"] for m in replies))
+            self.assertEqual(next(e["assistant"] for e in events if e["type"] == "done"), "done")
+
     async def test_no_tool_call_finishes(self):
         with tempfile.TemporaryDirectory() as tmp:
             index = SessionIndex(tmp)

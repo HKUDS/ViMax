@@ -14,6 +14,8 @@ class ToolCall:
     id: str = field(default_factory=lambda: f"tool-{uuid4().hex[:12]}")
     # Only replay this opaque value to the model, never to the tool or session log.
     thought_signature: str | None = field(default=None, repr=False)
+    # Keep a malformed call paired with its ID without executing it as a no-arg call.
+    parse_error: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {"id": self.id, "name": self.name, "arguments": self.arguments}

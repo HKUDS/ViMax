@@ -33,7 +33,10 @@ class ToolExecutor:
         canonical_name = self.registry.resolve_name(call.name)
         before = deepcopy(call.arguments)
         started_at = time()
-        validated, validation_error = self.registry.validate_arguments(canonical_name, call.arguments)
+        if call.parse_error:
+            validated, validation_error = None, call.parse_error
+        else:
+            validated, validation_error = self.registry.validate_arguments(canonical_name, call.arguments)
         arguments = validated if validated is not None else call.arguments
         runtime = ToolRuntimeContext(requested_name=requested_name, canonical_name=canonical_name, turn_id=control.turn_id, cancel_event=control.cancel_event, progress_callback=progress_callback, metadata={"cancel_reason": control.cancel_reason})
         if validation_error:

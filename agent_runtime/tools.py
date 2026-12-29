@@ -107,16 +107,20 @@ class ToolRegistry:
     def get_spec(self, name: str) -> ToolSpec | None:
         return self._specs.get(self.resolve_name(name))
 
-    def resolve_name(self, name: str) -> str:
+    def resolve_name(self, name: Any) -> str:
+        if not isinstance(name, str):
+            return ""
         normalized = name.strip()
         return self._aliases.get(normalized, normalized)
 
-    def validate_arguments(self, name: str, arguments: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    def validate_arguments(self, name: Any, arguments: Any) -> tuple[dict[str, Any] | None, str | None]:
         spec = self.get_spec(name)
         if spec is None:
             return None, f"Unknown tool: {name}"
+        if not isinstance(arguments, dict):
+            return None, f"Arguments for {spec.name} must be a JSON object"
         schema = spec.schema or {}
-        normalized = dict(arguments or {})
+        normalized = dict(arguments)
         for field_name, field_spec in schema.items():
             if field_name not in normalized:
                 if field_spec.required and field_spec.default is None:
@@ -135,6 +139,8 @@ class ToolRegistry:
                     continue
                 except ValueError:
                     return None, f"Argument '{field_name}' for {spec.name} must be an integer"
+            if expected is int and isinstance(normalized[field_name], bool):
+                return None, f"Argument '{field_name}' for {spec.name} must be int"
             if not isinstance(normalized[field_name], expected):
                 expected_name = ", ".join(t.__name__ for t in expected) if isinstance(expected, tuple) else expected.__name__
                 return None, f"Argument '{field_name}' for {spec.name} must be {expected_name}"
