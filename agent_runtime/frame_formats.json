@@ -6,6 +6,7 @@
   },
   "profiles": {
     "widePortrait": ["16:9", "9:16"],
+    "five": ["16:9", "9:16", "1:1", "4:3", "3:4"],
     "nanoBanana3": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "2:3", "3:2", "4:5", "5:4", "1:4", "4:1", "1:8", "8:1"],
     "six": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
     "seedance": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "9:21"]
@@ -18,7 +19,10 @@
     "yunwu.ai/gemini-2.5-flash-image": "six",
     "generativelanguage.googleapis.com/gemini-3.1-flash-lite-image": "six",
     "yunwu.ai/gemini-3.1-flash-lite-image": "six",
-    "yunwu.ai/gemini-3.1-flash-image-preview": "six"
+    "yunwu.ai/gemini-3.1-flash-image-preview": "six",
+    "lxmone.xyz/seedream-5.5": "six",
+    "lxmone.xyz/nano-banana-3": "nanoBanana3",
+    "lxmone.xyz/gpt-image-2.6": "six"
   },
   "video": {
     "openrouter.ai/google/veo-3.1-lite": "widePortrait",
@@ -26,6 +30,12 @@
     "openrouter.ai/alibaba/happywan": "six",
     "openrouter.ai/bytedance/seedance-2.0-fast": "seedance",
     "generativelanguage.googleapis.com/gemini-omni-1.2-flash": "widePortrait",
-    "generativelanguage.googleapis.com/veo-3.1-fast-generate-preview": "widePortrait"
+    "generativelanguage.googleapis.com/veo-3.1-fast-generate-preview": "widePortrait",
+    "lxmone.xyz/seedance-2.6-flash": "six",
+    "lxmone.xyz/seedance-2.6": "six",
+    "lxmone.xyz/wan3.0-video": "five",
+    "lxmone.xyz/kling-4.5-preview": "six",
+    "lxmone.xyz/pixverse-v7": "six",
+    "lxmone.xyz/happywan": "six"
   }
 }

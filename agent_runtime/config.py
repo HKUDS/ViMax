@@ -4,6 +4,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
 from utils.image_selection import image_candidate_count_from_config
@@ -142,6 +143,9 @@ def api_provider_from_base_url(base_url: str) -> str:
     normalized = base_url.strip().lower()
     if normalized.rstrip("/") in {"https://generativelanguage.googleapis.com", "https://generativelanguage.googleapis.com/v1beta"}:
         return "google"
+    parsed = urlsplit(normalized)
+    if parsed.scheme == "https" and parsed.hostname == "lxmone.xyz":
+        return "lxmone"
     if "openrouter.ai" in normalized:
         return "openrouter"
     if "yunwu.ai" in normalized:

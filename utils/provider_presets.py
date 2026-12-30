@@ -30,6 +30,73 @@ PROVIDER_PRESETS: Dict[str, Dict[str, Any]] = {
     },
 }
 
+MEDIA_PROVIDER_PRESETS: Dict[str, Dict[str, Any]] = {
+    "lxmone": {
+        "base_url": "https://lxmone.xyz/v1",
+        "env_key": "LXMONE_API_KEY",
+        "docs_url": "https://lxmone.xyz/docs/",
+        "image": {
+            "class_path": "tools.ImageGeneratorLxmoneAPI",
+            "default_model": "seedream-5.5",
+            "models": [
+                "seedream-5.5",
+                "nano-banana-3",
+                "gpt-image-2.6",
+            ],
+        },
+        "video": {
+            "class_path": "tools.VideoGeneratorLxmoneAPI",
+            "default_model": "seedance-2.6-flash",
+            "models": [
+                "seedance-2.6-flash",
+                "seedance-2.6",
+                "wan3.0-video",
+                "kling-4.5-preview",
+                "pixverse-v7",
+                "happywan",
+            ],
+        },
+    },
+}
+
+
+def resolve_media_generator_config(section: Dict[str, Any], kind: str) -> Dict[str, Any]:
+    """Resolve opt-in media provider presets for image/video generator sections.
+
+    When ``provider`` matches a key in ``MEDIA_PROVIDER_PRESETS`` (for example,
+    ``lxmone``), fills missing ``class_path``, ``base_url``, ``model``, and
+    environment-backed ``api_key`` without mutating the caller's dict.
+    Sections without a known ``provider`` pass through unchanged.
+    """
+    if kind not in {"image", "video"}:
+        raise ValueError(f"Unsupported media generator kind: {kind!r}")
+
+    resolved = dict(section)
+    init_args = dict(section.get("init_args") or {})
+    provider = str(resolved.get("provider") or "").strip().lower()
+    preset = MEDIA_PROVIDER_PRESETS.get(provider)
+    if preset is None:
+        if "init_args" in section:
+            resolved["init_args"] = init_args
+        return resolved
+
+    kind_spec = preset[kind]
+    if not resolved.get("class_path"):
+        resolved["class_path"] = kind_spec["class_path"]
+    if not init_args.get("base_url"):
+        init_args["base_url"] = preset["base_url"]
+    if not init_args.get("model"):
+        init_args["model"] = kind_spec["default_model"]
+    if not init_args.get("api_key"):
+        env_key = preset.get("env_key", "")
+        env_val = os.environ.get(env_key, "")
+        if env_val:
+            init_args["api_key"] = env_val
+            logger.info("Using %s API key from environment variable %s", provider, env_key)
+
+    resolved["init_args"] = init_args
+    return resolved
+
 
 def resolve_chat_model_config(init_args: Dict[str, Any]) -> Dict[str, Any]:
     """Resolve provider presets and return final ``init_chat_model`` kwargs.

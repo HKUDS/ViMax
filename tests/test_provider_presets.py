@@ -5,8 +5,10 @@ import unittest
 from unittest.mock import patch
 
 from utils.provider_presets import (
+    MEDIA_PROVIDER_PRESETS,
     PROVIDER_PRESETS,
     resolve_chat_model_config,
+    resolve_media_generator_config,
     detect_provider_from_env,
 )
 
@@ -169,6 +171,67 @@ class TestConfigYAMLLoading(unittest.TestCase):
             config = yaml.safe_load(f)
         self.assertEqual(config["chat_model"]["init_args"]["model_provider"], "minimax")
         self.assertEqual(config["chat_model"]["init_args"]["model"], "MiniMax-M3")
+
+
+class TestMediaProviderPresets(unittest.TestCase):
+    """Tests for opt-in MEDIA_PROVIDER_PRESETS and resolve_media_generator_config()."""
+
+    def test_lxmone_media_preset_exists_with_verified_models(self):
+        self.assertIn("lxmone", MEDIA_PROVIDER_PRESETS)
+        preset = MEDIA_PROVIDER_PRESETS["lxmone"]
+        self.assertEqual(preset["base_url"], "https://lxmone.xyz/v1")
+        self.assertEqual(preset["env_key"], "LXMONE_API_KEY")
+        self.assertEqual(preset["docs_url"], "https://lxmone.xyz/docs/")
+        self.assertEqual(preset["image"]["default_model"], "seedream-5.5")
+        self.assertEqual(
+            preset["image"]["models"],
+            ["seedream-5.5", "nano-banana-3", "gpt-image-2.6"],
+        )
+        self.assertEqual(preset["video"]["default_model"], "seedance-2.6-flash")
+        self.assertEqual(
+            preset["video"]["models"],
+            [
+                "seedance-2.6-flash",
+                "seedance-2.6",
+                "wan3.0-video",
+                "kling-4.5-preview",
+                "pixverse-v7",
+                "happywan",
+            ],
+        )
+
+    def test_resolve_media_generator_config_passes_through_without_provider(self):
+        section = {
+            "class_path": "tools.ImageGeneratorOpenRouterAPI",
+            "init_args": {"model": "openai/gpt-image-2", "api_key": "or-key"},
+        }
+        resolved = resolve_media_generator_config(section, "image")
+        self.assertEqual(resolved, section)
+        self.assertIsNot(resolved, section)
+
+    @patch.dict(os.environ, {"LXMONE_API_KEY": "env-lxmone-123"}, clear=True)
+    def test_resolve_media_generator_config_lxmone_defaults_and_env_key(self):
+        image_section = {"provider": "lxmone"}
+        video_section = {"provider": "lxmone", "init_args": {"model": "kling-4.5-preview"}}
+
+        resolved_image = resolve_media_generator_config(image_section, "image")
+        resolved_video = resolve_media_generator_config(video_section, "video")
+
+        self.assertEqual(resolved_image["class_path"], "tools.ImageGeneratorLxmoneAPI")
+        self.assertEqual(resolved_image["init_args"]["base_url"], "https://lxmone.xyz/v1")
+        self.assertEqual(resolved_image["init_args"]["model"], "seedream-5.5")
+        self.assertEqual(resolved_image["init_args"]["api_key"], "env-lxmone-123")
+
+        self.assertEqual(resolved_video["class_path"], "tools.VideoGeneratorLxmoneAPI")
+        self.assertEqual(resolved_video["init_args"]["model"], "kling-4.5-preview")
+        self.assertEqual(resolved_video["init_args"]["api_key"], "env-lxmone-123")
+        # Caller dicts must remain unmodified
+        self.assertNotIn("class_path", image_section)
+        self.assertNotIn("api_key", video_section["init_args"])
+
+    def test_resolve_media_generator_config_rejects_invalid_kind(self):
+        with self.assertRaises(ValueError):
+            resolve_media_generator_config({"provider": "lxmone"}, "audio")
 
 
 if __name__ == "__main__":

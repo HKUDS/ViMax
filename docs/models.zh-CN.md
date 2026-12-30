@@ -49,6 +49,15 @@ image_selection:
 | `video` | Veo 3.1 Fast | `veo3.1-fast` | `https://yunwu.ai` |
 | `image` | Gemini Flash Image（Google 直连） | `gemini-2.5-flash-image` | `https://generativelanguage.googleapis.com` |
 | `video` | Gemini Omni Flash（Google 直连） | `gemini-omni-1.2-flash` | `https://generativelanguage.googleapis.com` |
+| `image` | Seedream 5.5（[lxmone.xyz](https://lxmone.xyz/docs/)） | `seedream-5.5` | `https://lxmone.xyz/v1` |
+| `image` | Nano Banana 3（[lxmone.xyz](https://lxmone.xyz/docs/)） | `nano-banana-3` | `https://lxmone.xyz/v1` |
+| `image` | GPT Image 2.6（[lxmone.xyz](https://lxmone.xyz/docs/)） | `gpt-image-2.6` | `https://lxmone.xyz/v1` |
+| `video` | Seedance 2.6 Flash（[lxmone.xyz](https://lxmone.xyz/docs/)） | `seedance-2.6-flash` | `https://lxmone.xyz/v1` |
+| `video` | Seedance 2.6（[lxmone.xyz](https://lxmone.xyz/docs/)） | `seedance-2.6` | `https://lxmone.xyz/v1` |
+| `video` | Wan 3.0 Video（[lxmone.xyz](https://lxmone.xyz/docs/)） | `wan3.0-video` | `https://lxmone.xyz/v1` |
+| `video` | Kling 4.5 Preview（[lxmone.xyz](https://lxmone.xyz/docs/)） | `kling-4.5-preview` | `https://lxmone.xyz/v1` |
+| `video` | PixVerse V7（[lxmone.xyz](https://lxmone.xyz/docs/)） | `pixverse-v7` | `https://lxmone.xyz/v1` |
+| `video` | HappyWan（[lxmone.xyz](https://lxmone.xyz/docs/)） | `happywan` | `https://lxmone.xyz/v1` |
 
 通过 OpenRouter 使用 MiniMax M4 时，保持 `llm.model_provider: openai`。Nano Banana 3 单次最多接受 14 张参考图。Web UI 的画幅选择器只展示当前生图与视频模型都支持的比例。
 
@@ -68,6 +77,10 @@ export VIMAX_OPENROUTER_VIDEO_RESOLUTION=480p
 ```
 
 这些环境变量也会影响其他 OpenRouter 视频模型。切换模型时，取消设置即可恢复该模型的默认值。
+
+### lxmone.xyz（可选接入）
+
+如需通过 [lxmone.xyz](https://lxmone.xyz/docs/) 生图或生成视频，将对应区块的 `base_url` 设为 `https://lxmone.xyz/v1` 并配置 `LXMONE_API_KEY`（或 `VIMAX_IMAGE_API_KEY` / `VIMAX_VIDEO_API_KEY`）。独立管线 YAML 配置也可在 `image_generator` / `video_generator` 中填写 `provider: lxmone` 启用预设。可选环境变量：`VIMAX_LXMONE_VIDEO_DURATION` 与 `VIMAX_LXMONE_VIDEO_RESOLUTION`。
 
 ## Novel2Video 与独立管线
 

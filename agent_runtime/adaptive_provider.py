@@ -10,7 +10,9 @@ from urllib.parse import urlsplit
 from . import config
 
 ROUTER = "https://openrouter.ai/api/v1"
+LXMONE = "https://lxmone.xyz/v1"
 WIDE = ["16:9", "9:16"]
+FIVE = WIDE + ["1:1", "4:3", "3:4"]
 SIX = WIDE + ["1:1", "4:3", "3:4", "21:9"]
 IMAGE_ROLES = ["identity", "location", "prop", "vehicle", "style", "wardrobe", "appearance"]
 MOVIE_ROLES = ["motion", "camera", "timing", "previs"]
@@ -23,10 +25,105 @@ class JobRejected(Exception):
     pass
 
 
+def _lxmone_capabilities(model):
+    has_uploader = os.getenv("VIMAX_ADAPTIVE_UPLOAD_URL", "").startswith("https://")
+    info = dict(
+        verified=True,
+        provider="lxmone",
+        model=model,
+        frames=["first_frame", "last_frame"],
+        modes=["text"],
+        mix_frames=False,
+        groups=False,
+        edit=False,
+        ratios=SIX,
+        roles={},
+        max_counts={},
+        formats=FORMATS,
+        max_mb=LIMITS,
+        total_mb=64,
+        total=0,
+    )
+    if model == "seedance-2.6-flash":
+        info.update(
+            durations=list(range(4, 31)),
+            modes=["text", "frames", "reference"],
+            roles={"image": IMAGE_ROLES},
+            max_counts={"image": 10},
+            total=10,
+        )
+        if has_uploader:
+            info["roles"].update(video=MOVIE_ROLES, audio=AUDIO_ROLES)
+            info["max_counts"].update(video=5, audio=5)
+            info["total"] = 20
+        else:
+            info["transport"] = "Video/audio require a configured HTTPS uploader. Use local compositing instead."
+    elif model == "wan3.0-video":
+        info.update(
+            durations=list(range(4, 31)),
+            ratios=FIVE,
+            modes=["text", "frames", "reference"],
+            roles={"image": IMAGE_ROLES},
+            max_counts={"image": 10},
+            total=10,
+        )
+        if has_uploader:
+            info["roles"].update(video=MOVIE_ROLES, audio=AUDIO_ROLES)
+            info["max_counts"].update(video=5, audio=5)
+            info["total"] = 20
+        else:
+            info["transport"] = "Video/audio require a configured HTTPS uploader. Use local compositing instead."
+    elif model == "seedance-2.6":
+        info.update(durations=list(range(4, 31)), frames=[])
+        if has_uploader:
+            info.update(
+                modes=["text", "reference"],
+                roles={"image": IMAGE_ROLES, "video": MOVIE_ROLES, "audio": AUDIO_ROLES},
+                max_counts={"image": 30, "video": 10, "audio": 10},
+                total=50,
+            )
+        else:
+            info["transport"] = "References on seedance-2.6 require a configured HTTPS uploader."
+    elif model == "kling-4.5-preview":
+        info.update(durations=list(range(10, 46)))
+        if has_uploader:
+            info.update(modes=["text", "frames"], total=2)
+        else:
+            info["transport"] = "Reference images on kling-4.5-preview require a configured HTTPS uploader."
+    elif model == "pixverse-v7":
+        info.update(durations=list(range(4, 61)), frames=["first_frame"])
+        if has_uploader:
+            info.update(
+                modes=["text", "frames", "reference"],
+                roles={"image": IMAGE_ROLES, "video": MOVIE_ROLES, "audio": AUDIO_ROLES},
+                max_counts={"image": 30, "video": 5, "audio": 5},
+                total=40,
+            )
+        else:
+            info["transport"] = "References on pixverse-v7 require a configured HTTPS uploader."
+    elif model == "happywan":
+        info.update(durations=list(range(4, 46)), groups=True, shot_control="natural language; verify cuts")
+        if has_uploader:
+            info.update(
+                modes=["text", "frames", "reference"],
+                roles={"image": IMAGE_ROLES, "video": MOVIE_ROLES, "audio": AUDIO_ROLES},
+                max_counts={"image": 50, "video": 10, "audio": 10},
+                total=70,
+            )
+        else:
+            info["transport"] = "References on happywan require a configured HTTPS uploader."
+    else:
+        return {"verified": False, "reason": "Unverified model. Use code or select a supported video model."}
+    return info
+
+
 def capabilities():
     """Conservative intersection of endpoint features and supported local transports."""
     model = config.video_model()
-    if config.video_base_url().rstrip("/") != ROUTER:
+    base = config.video_base_url().rstrip("/")
+    if base == LXMONE:
+        return _lxmone_capabilities(model)
+    if base != ROUTER:
         return {"verified": False, "reason": "Unverified video endpoint. Use local rendering or configure a supported model."}
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", model):
         return {"verified": False, "reason": "Unverified video model."}
@@ -112,18 +209,16 @@ def validate_media(root, refs):
                 raise ValueError("Invalid audio reference.")
 
 
-async def _media_url(model, ref):
+async def _upload_media_url(ref):
     path = ref["file"]
     mime = mimetypes.guess_type(path.name)[0]
-    if ref["type"] == "image" or model == "google/gemini-omni-1.2-flash":
-        return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode()
     # Only the operator can configure this transport. Never pass the model key to storage.
     import aiohttp
     endpoint = os.environ["VIMAX_ADAPTIVE_UPLOAD_URL"]
     headers = {"Content-Type": mime}
     if token := os.getenv("VIMAX_ADAPTIVE_UPLOAD_TOKEN"):
         headers["Authorization"] = f"Bearer {token}"
-    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=90)) as client:
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=90), trust_env=False) as client:
         async with client.post(endpoint, data=path.read_bytes(), headers=headers, allow_redirects=False) as res:
             res.raise_for_status()
             url = (await res.json())["url"]
@@ -131,6 +226,14 @@ async def _media_url(model, ref):
     if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
         raise RuntimeError("Invalid storage response")
     return url
+
+
+async def _media_url(model, ref):
+    path = ref["file"]
+    mime = mimetypes.guess_type(path.name)[0]
+    if ref["type"] == "image" or model == "google/gemini-omni-1.2-flash":
+        return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode()
+    return await _upload_media_url(ref)
 
 
 def compile_prompt(refs, parts, mode, label=None):
@@ -160,12 +263,53 @@ def compile_prompt(refs, parts, mode, label=None):
 
 
 async def generate(caps, request, refs, on_submit, resume_id=None, before_submit=None):
-    from tools.video_generator_openrouter_api import VideoGeneratorOpenRouterAPI, VideoJobFailed, _video_options
-
     key = config.video_api_key()
     if not key:
         raise ValueError("Configure the video key in Settings.")
     model = caps["model"]
+    if caps.get("provider") == "lxmone":
+        from tools.video_generator_lxmone_api import (
+            LxmoneVideoJobFailed,
+            VideoGeneratorLxmoneAPI,
+            _build_video_payload,
+        )
+
+        client = VideoGeneratorLxmoneAPI(api_key=key, model=model, base_url=LXMONE)
+        if resume_id:
+            try:
+                return await client.poll_video(resume_id)
+            except LxmoneVideoJobFailed:
+                raise JobRejected from None
+        payload = _build_video_payload(
+            model=model,
+            prompt=request["compiled"],
+            reference_image_paths=[],
+            aspect_ratio=request["ratio"],
+            duration=request["duration"],
+            resolution=None,
+        )
+        request["options"] = {"resolution": payload["resolution"]}
+        url_only_images = model in {"seedance-2.6", "kling-4.5-preview", "pixverse-v7", "happywan"}
+        for ref in refs:
+            if ref["type"] == "image" and not url_only_images:
+                media_url = await _media_url(model, ref)
+            else:
+                media_url = await _upload_media_url(ref)
+            if ref["type"] == "image":
+                payload.setdefault("reference_images", []).append(media_url)
+            elif ref["type"] == "video":
+                payload.setdefault("reference_videos", []).append(media_url)
+            elif ref["type"] == "audio":
+                payload.setdefault("reference_audios", []).append(media_url)
+        if before_submit:
+            before_submit()
+        try:
+            return await client.submit_video(payload, on_submit=on_submit)
+        except LxmoneVideoJobFailed:
+            raise JobRejected from None
+
+    from tools.video_generator_openrouter_api import VideoGeneratorOpenRouterAPI, VideoJobFailed, _video_options
+
     client = VideoGeneratorOpenRouterAPI(api_key=key, model=model, base_url=ROUTER)
     if resume_id:
         try:
