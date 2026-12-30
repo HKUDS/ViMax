@@ -354,6 +354,90 @@ def test_bash_worker_rechecks_shot_lock_before_installing(tmp_path, model, monke
     assert not model
 
 
+def test_renamed_asset_remains_tagged_when_its_old_path_is_reused(tmp_path):
+    draft = tmp_path / "draft.png"
+    draft.write_bytes(b"original")
+    tagged, = call(tmp_path, "adaptive_ui", action="state")["assets"]
+
+    draft.rename(tmp_path / "chosen.png")
+    draft.write_bytes(b"new draft")
+    assets = call(tmp_path, "adaptive_ui", action="state")["assets"]
+    by_path = {a["path"]: a for a in assets}
+    assert by_path["draft.png"]["asset_id"] != tagged["asset_id"]
+    picked, = call(tmp_path, "begin", policy={"mentions": [tagged]})["picks"]
+    assert picked["path"] == "chosen.png"
+
+
+def test_missing_asset_restored_under_new_name_keeps_its_tag(tmp_path):
+    draft = tmp_path / "draft.png"
+    draft.write_bytes(b"original")
+    tagged, = call(tmp_path, "adaptive_ui", action="state")["assets"]
+
+    hidden = draft.rename(tmp_path / ".draft.png")
+    assert not call(tmp_path, "adaptive_ui", action="state")["assets"]
+    with pytest.raises(ValueError, match="Missing"):
+        call(tmp_path, "begin", policy={"mentions": [tagged]})
+
+    draft.write_bytes(b"new draft")
+    hidden.rename(tmp_path / "restored.png")
+    picked, = call(tmp_path, "begin", policy={"mentions": [tagged]})["picks"]
+    assert picked["path"] == "restored.png"
+
+
+def test_swapped_asset_names_keep_both_references(tmp_path):
+    first, second = tmp_path / "a.png", tmp_path / "b.png"
+    first.write_bytes(b"first")
+    second.write_bytes(b"second")
+    assets = call(tmp_path, "adaptive_ui", action="state")["assets"]
+    tags = sorted(assets, key=lambda a: a["path"])
+
+    swap = first.rename(tmp_path / "swap.png")
+    second.rename(first)
+    swap.rename(second)
+    picks = call(tmp_path, "begin", policy={"mentions": tags})["picks"]
+    assert [a["path"] for a in picks] == ["b.png", "a.png"]
+
+
+def test_moving_a_folder_keeps_distinct_tags_for_hard_links(tmp_path):
+    folder = tmp_path / "inputs"
+    folder.mkdir()
+    (folder / "a.png").write_bytes(b"shared")
+    (folder / "b.png").hardlink_to(folder / "a.png")
+    tags = call(tmp_path, "adaptive_ui", action="state")["assets"]
+
+    folder.rename(tmp_path / "archive")
+    picks = call(tmp_path, "begin", policy={"mentions": tags})["picks"]
+    assert [a["path"] for a in picks] == [a["path"].replace("inputs/", "archive/") for a in tags]
+
+
+def test_renamed_asset_keeps_priority_over_a_removed_hard_link(tmp_path):
+    current, old = tmp_path / "current.png", tmp_path / "old.png"
+    current.write_bytes(b"shared")
+    old.hardlink_to(current)
+    call(tmp_path, "adaptive_ui", action="state")
+    old.unlink()
+    tagged, = call(tmp_path, "adaptive_ui", action="state")["assets"]
+
+    current.rename(old)
+    picked, = call(tmp_path, "begin", policy={"mentions": [tagged]})["picks"]
+    assert picked["path"] == "old.png"
+
+
+def test_replacing_an_asset_at_the_same_path_invalidates_its_version(tmp_path):
+    draft = tmp_path / "draft.png"
+    draft.write_bytes(b"original")
+    tagged, = call(tmp_path, "adaptive_ui", action="state")["assets"]
+
+    replacement = tmp_path / "next.png"
+    replacement.write_bytes(b"replacement")
+    replacement.replace(draft)
+    current, = call(tmp_path, "adaptive_ui", action="state")["assets"]
+    assert current["asset_id"] == tagged["asset_id"]
+    assert current["version"] == tagged["version"] + 1
+    with pytest.raises(ValueError, match="changed"):
+        call(tmp_path, "begin", policy={"mentions": [tagged]})
+
+
 def test_bindings_and_versions(tmp_path, model, monkeypatch):
     root = tmp_path
     for name in ["track.png", "car.png", "move.mp4"]:
