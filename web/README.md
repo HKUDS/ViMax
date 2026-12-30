@@ -6,6 +6,8 @@ The Web UI defaults to **Adaptive Mode**. Each mode has its own project list. Sw
 
 Use Node.js 22.19+ and `npm ci --include=optional` in `web` for Pi and the Web tests. Workflow Mode alone supports Node.js 18+.
 
+For an authenticated HTTPS reverse proxy, set `VIMAX_WEB_ORIGIN` to the exact browser origin (for example, `https://vimax.example.org`). Leave it unset for localhost or SSH port forwarding. Origin checks do not replace authentication.
+
 New workspaces use OpenRouter for chat, images, video, embeddings and reranking. Set your keys in Settings or the environment. An existing private configuration is not migrated.
 
 ## Adaptive Mode

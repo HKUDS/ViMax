@@ -9,6 +9,8 @@ from uuid import uuid4
 
 from openai import APIConnectionError, APITimeoutError, AsyncOpenAI
 
+from utils.text import sanitize_error_text
+
 from .config import llm_api_key, llm_base_url, llm_model
 from .models import ToolCall
 
@@ -44,7 +46,8 @@ class OpenAICompatibleLLM:
     def __init__(self, model: str | None = None, base_url: str | None = None, api_key: str | None = None) -> None:
         self.model = model or llm_model()
         self.base_url = base_url or llm_base_url()
-        self.api_key = api_key or llm_api_key()
+        # An explicitly empty workspace key must not inherit the launch directory's key.
+        self.api_key = llm_api_key() if api_key is None else api_key
         if not self.api_key:
             raise RuntimeError("VIMAX_LLM_API_KEY is required for the agent LLM client")
         self.client = AsyncOpenAI(api_key=self.api_key, base_url=self.base_url, timeout=LLM_REQUEST_TIMEOUT_SECONDS)
@@ -76,7 +79,7 @@ class OpenAICompatibleLLM:
                 if isinstance(exc, LLMResponseShapeError) or attempt == LLM_MAX_ATTEMPTS - 1 or not _is_retryable_llm_error(exc):
                     raise
                 delay = LLM_RETRY_BACKOFF_SECONDS[min(attempt, len(LLM_RETRY_BACKOFF_SECONDS) - 1)]
-                logging.warning("LLM call failed (%s); retrying in %.1fs (attempt %d/%d)", exc, delay, attempt + 1, LLM_MAX_ATTEMPTS)
+                logging.warning("LLM call failed (%s); retrying in %.1fs (attempt %d/%d)", sanitize_error_text(exc), delay, attempt + 1, LLM_MAX_ATTEMPTS)
                 await asyncio.sleep(delay)
 
     async def _create_completion(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None, tool_choice: str | None) -> Any:
@@ -94,22 +97,65 @@ class OpenAICompatibleLLM:
 
 def _assistant_message_from_response(response: Any) -> AssistantMessage:
     message = _extract_message(response)
-    text = _message_value(message, "content") or ""
+    text = _extract_text(_message_value(message, "content"))
     calls: list[ToolCall] = []
-    for call in _message_value(message, "tool_calls") or []:
+    raw_calls = _message_value(message, "tool_calls")
+    if raw_calls is not None and not isinstance(raw_calls, (list, tuple)):
+        raise LLMResponseShapeError("LLM provider response has invalid tool_calls")
+    for call in raw_calls or []:
         function = _message_value(call, "function") or {}
-        try:
-            arguments = json.loads(_message_value(function, "arguments") or "{}")
-        except json.JSONDecodeError:
-            arguments = {}
+        raw_name = _message_value(function, "name")
+        name = raw_name.strip() if isinstance(raw_name, str) else ""
+        arguments = _parse_tool_arguments(_message_value(function, "arguments"))
+        parse_error = None
+        if not name:
+            # A nonempty name is required to replay the tool exchange to the provider.
+            name = "invalid_tool_call"
+            parse_error = "Missing tool name"
+        elif arguments is None:
+            parse_error = "Tool arguments must be a JSON object"
         google = _message_value(_message_value(call, "extra_content"), "google")
         signature = _message_value(google, "thought_signature")
+        raw_id = _message_value(call, "id")
+        call_id = raw_id if isinstance(raw_id, str) and raw_id.strip() else f"tool-{uuid4().hex[:12]}"
         calls.append(ToolCall(
-            id=_message_value(call, "id") or f"tool-{uuid4().hex[:12]}",
-            name=_message_value(function, "name"), arguments=arguments,
+            id=call_id,
+            name=name,
+            arguments=arguments if arguments is not None else {},
             thought_signature=signature if isinstance(signature, str) else None,
+            parse_error=parse_error,
         ))
     return AssistantMessage(text=text, tool_calls=calls, raw_message=_dump_message(message))
+
+
+def _extract_text(content: Any) -> str:
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+                continue
+            kind = _message_value(item, "type")
+            if kind is not None and kind not in ("text", "output_text"):
+                continue
+            piece = _message_value(item, "text")
+            if isinstance(piece, str):
+                parts.append(piece)
+        return "".join(parts)
+    raise LLMResponseShapeError("LLM provider response has invalid content")
+
+
+def _parse_tool_arguments(raw: Any) -> dict[str, Any] | None:
+    if isinstance(raw, (str, bytes, bytearray)):
+        try:
+            raw = json.loads(raw)
+        except (ValueError, RecursionError):
+            return None
+    return dict(raw) if isinstance(raw, dict) else None
 
 
 def _extract_message(response: Any) -> Any:
@@ -117,14 +163,14 @@ def _extract_message(response: Any) -> Any:
         try:
             response = json.loads(response)
         except json.JSONDecodeError as exc:
-            raise LLMResponseShapeError(f"LLM provider returned a string instead of a chat completion object: {response[:300]}") from exc
+            raise LLMResponseShapeError("LLM provider returned a string instead of a chat completion object") from exc
     choices = _message_value(response, "choices")
-    if not choices:
-        raise LLMResponseShapeError(f"LLM provider response missing choices: {str(response)[:500]}")
+    if not isinstance(choices, (list, tuple)) or not choices:
+        raise LLMResponseShapeError("LLM provider response missing choices")
     first_choice = choices[0]
     message = _message_value(first_choice, "message")
     if message is None:
-        raise LLMResponseShapeError(f"LLM provider response missing choice.message: {str(response)[:500]}")
+        raise LLMResponseShapeError("LLM provider response missing choice.message")
     return message
 
 

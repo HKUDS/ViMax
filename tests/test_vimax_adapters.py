@@ -533,3 +533,160 @@ class ViMaxAdapterTests(unittest.IsolatedAsyncioTestCase):
             result = await adapter.vimax_render_video({})
             self.assertFalse(result.ok)
             self.assertEqual(result.metadata["error_type"], "dependency_missing")
+
+    def test_builders_read_explicit_workspace_config_independent_of_cwd(self):
+        from agent_runtime.config import load_agent_config
+        from agent_runtime.vimax_adapters import (
+            _build_embedding_model,
+            _build_image_generator,
+            _build_reranker,
+            _build_video_generator,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "ws"
+            (ws / "configs").mkdir(parents=True)
+            (ws / "configs" / "agent.local.yaml").write_text(
+                "\n".join([
+                    "llm:",
+                    "  api_key: ws-llm-key",
+                    "  base_url: https://openrouter.ai/api/v1",
+                    "image:",
+                    "  api_key: ws-img-key",
+                    "  model: google/gemini-3.1-flash-image-preview",
+                    "  base_url: https://openrouter.ai/api/v1",
+                    "video:",
+                    "  api_key: ws-vid-key",
+                    "  model: veo-3.1-fast",
+                    "  base_url: https://generativelanguage.googleapis.com",
+                    "embedding:",
+                    "  api_key: ws-emb-key",
+                    "  model: text-embedding-3-large",
+                    "  base_url: https://emb.example.invalid/v1",
+                    "  model_provider: openai",
+                    "reranker:",
+                    "  api_key: ws-rerank-key",
+                    "  model: BAAI/bge-reranker-custom",
+                    "  base_url: https://rerank.example.invalid/v1",
+                ]),
+                encoding="utf-8",
+            )
+            load_agent_config.cache_clear()
+            try:
+                with patch.dict("os.environ", {}, clear=True), \
+                     patch("agent_runtime.vimax_adapters.ImageGeneratorOpenRouterAPI") as img_cls, \
+                     patch("agent_runtime.vimax_adapters.VideoGeneratorVeoGoogleAPI") as vid_cls, \
+                     patch("agent_runtime.vimax_adapters.OpenAIEmbeddings") as emb_cls, \
+                     patch("agent_runtime.vimax_adapters.RerankerBgeSiliconapi") as rerank_cls:
+                    _build_image_generator(ws)
+                    _build_video_generator(ws)
+                    _build_embedding_model(ws)
+                    _build_reranker(ws)
+
+                img_cls.assert_called_once_with(
+                    api_key="ws-img-key",
+                    model="google/gemini-3.1-flash-image-preview",
+                    base_url="https://openrouter.ai/api/v1",
+                )
+                vid_cls.assert_called_once_with(
+                    api_key="ws-vid-key",
+                    t2v_model="veo-3.1-fast",
+                    ff2v_model="veo-3.1-fast",
+                    flf2v_model="veo-3.1-fast",
+                )
+                emb_cls.assert_called_once_with(
+                    model="text-embedding-3-large",
+                    api_key="ws-emb-key",
+                    base_url="https://emb.example.invalid/v1",
+                )
+                rerank_cls.assert_called_once_with(
+                    api_key="ws-rerank-key",
+                    base_url="https://rerank.example.invalid/v1",
+                    model="BAAI/bge-reranker-custom",
+                )
+            finally:
+                load_agent_config.cache_clear()
+
+    def test_sanitize_error_text_redacts_all_secret_patterns_and_preserves_benign_text(self):
+        from utils.text import sanitize_error_text
+
+        raw = (
+            "Failed with sk-first_key and sk-second-key; "
+            "keys workspaces/default/keys/id-1 and workspaces/default/keys/id_2; "
+            "headers {'Authorization': 'Bearer tok_secret_9876', 'x-goog-api-key': 'AIzaSy0123456789abcdef12', 'x-api-key': 'my-x-key'}; "
+            "url https://generativelanguage.googleapis.com/v1beta/models/veo:predict?key=AIzaSy0123456789abcdef99&token=tok999&alt=json; "
+            "proxy https://alice:supersecret@proxy.internal:3128/v1; "
+            "standalone AIzaSy99887766554433221100; "
+            "benign: disk-space task-123 Bearer authentication required https://example.com:8080/v1"
+        )
+        sanitized = sanitize_error_text(raw)
+        for secret in (
+            "sk-first_key",
+            "sk-second-key",
+            "id-1",
+            "id_2",
+            "tok_secret_9876",
+            "AIzaSy0123456789abcdef12",
+            "my-x-key",
+            "AIzaSy0123456789abcdef99",
+            "tok999",
+            "supersecret",
+            "AIzaSy99887766554433221100",
+        ):
+            self.assertNotIn(secret, sanitized)
+        for benign in (
+            "disk-space",
+            "task-123",
+            "Bearer authentication required",
+            "https://example.com:8080/v1",
+            "&alt=json",
+        ):
+            self.assertIn(benign, sanitized)
+        self.assertEqual(sanitize_error_text(sanitized), sanitized)
+
+    async def test_planning_and_revision_errors_redact_credentials_before_persisting(self):
+        secret_msg = "HTTP 401 Authorization: Bearer sk-secret-123 https://api.example.invalid/v1?key=AIzaSy0123456789abcdef12"
+
+        class SecretFailRevisionModel:
+            async def ainvoke(self, prompt):
+                raise RuntimeError(secret_msg)
+
+        class SecretFailScriptPipeline(FakeScriptPipeline):
+            async def plan_text_artifacts(self, script, user_requirement, style, characters=None, progress=None, quiet=False):
+                raise RuntimeError(secret_msg)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            index = SessionIndex(tmp)
+            adapter = ViMaxAdapters(Path(tmp), index)
+
+            with patch("agent_runtime.vimax_adapters._build_chat_model", return_value=object()), \
+                 patch("agent_runtime.vimax_adapters.Idea2VideoPipeline", FakeIdeaPipeline), \
+                 patch("agent_runtime.vimax_adapters.Script2VideoPipeline", SecretFailScriptPipeline):
+                plan_res = await adapter.vimax_narrative_planning({"idea": "moon cat"})
+            self.assertFalse(plan_res.ok)
+            self.assertNotIn("sk-secret-123", plan_res.content)
+            self.assertNotIn("AIzaSy0123456789abcdef12", plan_res.content)
+            self.assertNotIn("sk-secret-123", index.active()["summary"])
+
+            session = index.active()
+            target = Path(tmp) / session["working_dir"] / "idea2video" / "story.txt"
+            target.write_text("story", encoding="utf-8")
+            with patch("agent_runtime.vimax_adapters._build_chat_model", return_value=SecretFailRevisionModel()):
+                rev_res = await adapter.vimax_narrative_planning({
+                    "session_id": session["session_id"],
+                    "revision_target": "idea2video/story.txt",
+                    "revision_instruction": "tighten pacing",
+                })
+            self.assertFalse(rev_res.ok)
+            self.assertEqual(rev_res.metadata["error_type"], "revision_failed")
+            self.assertNotIn("sk-secret-123", rev_res.content)
+            self.assertNotIn("AIzaSy0123456789abcdef12", index.get(session["session_id"])["summary"])
+
+            with patch("agent_runtime.vimax_adapters._build_novel_pipeline", side_effect=RuntimeError(secret_msg)):
+                novel_res = await adapter.vimax_novel_planning({"novel_text": "Chapter 1."})
+            self.assertFalse(novel_res.ok)
+            self.assertNotIn("sk-secret-123", novel_res.content)
+            self.assertNotIn("AIzaSy0123456789abcdef12", index.active()["summary"])
+            sessions_raw = index.sessions_path.read_text(encoding="utf-8")
+            self.assertNotIn("sk-secret-123", sessions_raw)
+            self.assertNotIn("AIzaSy0123456789abcdef12", sessions_raw)

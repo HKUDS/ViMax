@@ -1,4 +1,4 @@
-import {existsSync} from 'node:fs';
+import {existsSync, lstatSync} from 'node:fs';
 import {lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -163,8 +163,8 @@ export async function readSessionHistory(repoRoot, sessionId) {
 }
 
 export async function storeWorkspaceUpload(repoRoot, sessionId, fileName, data) {
-  const sessionRoot = resolveSessionRoot(repoRoot, sessionId);
-  const sessionInfo = await stat(sessionRoot);
+  const sessionRoot = artifactRoot(repoRoot, sessionId);
+  const sessionInfo = await lstat(sessionRoot);
   if (!sessionInfo.isDirectory()) throw new Error('Session workspace is not a directory');
 
   const safeName = validateUploadName(fileName);
@@ -230,7 +230,7 @@ export async function listSessionArtifacts(repoRoot, sessionId) {
 }
 
 export async function readSessionArtifacts(repoRoot, sessionId) {
-  const sessionRoot = resolveSessionRoot(repoRoot, sessionId);
+  const sessionRoot = artifactRoot(repoRoot, sessionId);
   const artifacts = [];
   let ratioLocked = false;
   let otherFiles = 0;
@@ -303,11 +303,33 @@ export async function readSessionArtifacts(repoRoot, sessionId) {
   return {artifacts, ratioLocked};
 }
 
+function forbiddenArtifactPath() {
+  return Object.assign(new Error('Artifact path escapes the active session'), {statusCode: 403});
+}
+
+function artifactRoot(repoRoot, sessionId) {
+  const root = resolveSessionRoot(repoRoot, sessionId);
+  if (lstatSync(root, {throwIfNoEntry: false})?.isSymbolicLink()) throw forbiddenArtifactPath();
+  return root;
+}
+
 export function resolveArtifactPath(repoRoot, sessionId, relativePath) {
-  const sessionRoot = resolveSessionRoot(repoRoot, sessionId);
-  const candidate = path.resolve(sessionRoot, String(relativePath || ''));
+  const raw = String(relativePath || '');
+  if (raw.includes('\0') || path.isAbsolute(raw)) throw forbiddenArtifactPath();
+  const sessionRoot = artifactRoot(repoRoot, sessionId);
+  const candidate = path.resolve(sessionRoot, raw);
   if (candidate === sessionRoot || !candidate.startsWith(`${sessionRoot}${path.sep}`)) {
-    throw new Error('Artifact path escapes the active session');
+    throw forbiddenArtifactPath();
+  }
+  // Match the artifact listing: never follow links, even ones pointing inside the project.
+  let current = sessionRoot;
+  for (const part of path.relative(sessionRoot, candidate).split(path.sep)) {
+    current = path.join(current, part);
+    const info = lstatSync(current, {throwIfNoEntry: false});
+    if (!info) break; // Let the file handler return 404 for missing artifacts.
+    if (info.isSymbolicLink()) throw forbiddenArtifactPath();
+    if (!info.isDirectory() && !info.isFile()) throw forbiddenArtifactPath();
+    if (info.isFile()) break;
   }
   return candidate;
 }

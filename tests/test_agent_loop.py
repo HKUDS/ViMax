@@ -2,14 +2,16 @@ import asyncio
 import json
 import tempfile
 import unittest
+from contextlib import chdir
 from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
 import httpx
 from openai import AsyncOpenAI
 from agent_runtime.context_compactor import ContextCompactor
 from agent_runtime.llm import AssistantMessage, OpenAICompatibleLLM
-from agent_runtime.loop import AgentLoop
+from agent_runtime.loop import AgentLoop, build_runtime
 from agent_runtime.models import ToolCall, ToolResult
 from agent_runtime.prompts import PromptBuilder
 from agent_runtime.session_index import SessionIndex
@@ -87,31 +89,91 @@ class AgentLoopTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("opaque-signature", (index.logs_dir / "loop_history.jsonl").read_text())
 
     async def test_minimax_m4_tool_continuation_is_not_saved_in_chat_history(self):
-        model = "minimax/minimax-m4"
+        for model, base_url, field in (
+            ("minimax/minimax-m4", "https://openrouter.ai/api/v1", "reasoning_details"),
+            ("MiniMax-M4", "https://api.minimax.io/v1/", "reasoning_content"),
+            ("MiniMax-M4-Highspeed", "https://api.minimax.io/v1", "reasoning_content"),
+            ("MiniMax-M4", "https://api-us.minimax.io/v1", "reasoning_content"),
+            ("MiniMax-M4", "https://example.org/v1", None),
+            ("MiniMax-M3", "https://api.minimax.io/v1", None),
+        ):
+            with self.subTest(model=model, base_url=base_url):
+                await self._check_minimax_replay(model, base_url, field)
+
+    async def _check_minimax_replay(self, model, base_url, field):
         marker = "test-resume-marker"
-        details = [{"type": "reasoning.encrypted", "data": marker, "index": 0}]
+        metadata = {
+            "reasoning_details": [{"type": "reasoning.encrypted", "data": marker, "index": 0}],
+            "reasoning_content": marker,
+        }
         requests = []
 
         def respond(request):
             requests.append(json.loads(request.content))
             call = {"id": "ping1", "type": "function", "function": {"name": "ping", "arguments": "{}"}}
-            message = {"tool_calls": [call], "reasoning_details": details} if len(requests) == 1 else {"content": "done"}
+            message = {"tool_calls": [call], **metadata} if len(requests) == 1 else {"content": "done"}
             return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", **message}}]})
 
         with tempfile.TemporaryDirectory() as tmp:
             index = SessionIndex(tmp)
             registry = ToolRegistry([ToolSpec("ping", "Ping", lambda args: ToolResult("ping", True, "ok"), schema={})])
-            async with AsyncOpenAI(api_key="test", http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond))) as client:
+            transport = httpx.MockTransport(respond)
+            async with AsyncOpenAI(api_key="test", base_url=base_url, http_client=httpx.AsyncClient(transport=transport)) as client:
                 with patch("agent_runtime.llm.AsyncOpenAI", return_value=client):
-                    llm = OpenAICompatibleLLM(model=model, api_key="test")
+                    llm = OpenAICompatibleLLM(model=model, base_url=base_url, api_key="test")
                 loop = AgentLoop(index, PromptBuilder(f"{tmp}/prompts", index, registry), registry, ToolExecutor(registry, index), llm)
                 events = [event async for event in loop.stream_events("ping once")]
             self.assertEqual([r["model"] for r in requests], [model, model])
             replay, tool = requests[1]["messages"][-2:]
-            self.assertEqual(replay["reasoning_details"], details)
+            self.assertEqual(
+                {key: replay[key] for key in metadata if key in replay},
+                {field: metadata[field]} if field else {},
+            )
             self.assertEqual(tool["tool_call_id"], replay["tool_calls"][0]["id"])
             self.assertNotIn(marker, json.dumps([events, loop.history]))
             self.assertNotIn(marker, (index.logs_dir / "loop_history.jsonl").read_text())
+
+    async def test_malformed_calls_return_errors_without_running_default_actions(self):
+        requests = []
+        executed = []
+
+        def respond(request):
+            requests.append(json.loads(request.content))
+            if len(requests) == 1:
+                calls = [
+                    {"id": call_id, "type": "function", "function": {"name": name, "arguments": arguments}}
+                    for call_id, name, arguments in [
+                        ("bad-json", "render", "{"),
+                        ("array", "render", "[]"),
+                        ("null", "render", "null"),
+                        ("no-name", None, "{}"),
+                        ("ok", "render", "{}"),
+                    ]
+                ]
+                message = {"tool_calls": calls}
+            else:
+                message = {"content": "done"}
+            return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", **message}}]})
+
+        def render(args):
+            executed.append(args)
+            return ToolResult("render", True, "ok")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            index = SessionIndex(tmp)
+            registry = ToolRegistry([ToolSpec("render", "Render", render, schema={})])
+            async with AsyncOpenAI(api_key="test", http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond))) as client:
+                with patch("agent_runtime.llm.AsyncOpenAI", return_value=client):
+                    llm = OpenAICompatibleLLM(model="test", api_key="test")
+                loop = AgentLoop(index, PromptBuilder(f"{tmp}/prompts", index, registry), registry, ToolExecutor(registry, index), llm)
+                events = [event async for event in loop.stream_events("render")]
+            self.assertEqual(executed, [{}])
+            self.assertEqual(len(requests), 2)
+            replies = [m for m in requests[1]["messages"] if m["role"] == "tool"]
+            self.assertEqual([m["tool_call_id"] for m in replies], ["bad-json", "array", "null", "no-name", "ok"])
+            self.assertEqual([json.loads(m["content"])["ok"] for m in replies], [False] * 4 + [True])
+            self.assertTrue(all(m["name"] for m in replies))
+            self.assertEqual(next(e["assistant"] for e in events if e["type"] == "done"), "done")
 
     async def test_no_tool_call_finishes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -251,3 +313,80 @@ class AgentLoopTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(data_url, json.dumps(events))
             self.assertNotIn(data_url, json.dumps(loop.history))
             self.assertNotIn(data_url, (index.logs_dir / "tool_calls.jsonl").read_text(encoding="utf-8"))
+
+    async def test_llm_sampling_and_tool_errors_redact_credentials_in_events_and_logs(self):
+        class SecretFailingLLM:
+            async def complete(self, messages, tools):
+                raise RuntimeError("401 Unauthorized: Authorization: Bearer sk-live-9999 ?key=AIzaSy0123456789abcdef12")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            index = SessionIndex(tmp)
+            registry = ToolRegistry([
+                ToolSpec("boom", "Boom", lambda args: ToolResult(
+                    "boom", False, "Failed with x-api-key: topsecret123 sk-tool-777",
+                    {"details": [{"message": "Bearer test-token-abc", "api_key": "nested-secret"}], "retryable": True},
+                ), schema={})
+            ])
+            loop = AgentLoop(index, PromptBuilder(f"{tmp}/prompts", index, registry), registry, ToolExecutor(registry, index), SecretFailingLLM())
+            events = [event async for event in loop.stream_events("start")]
+            serialized = json.dumps(events)
+            self.assertNotIn("sk-live-9999", serialized)
+            self.assertNotIn("AIzaSy0123456789abcdef12", serialized)
+            self.assertIn("<redacted>", serialized)
+            log_text = (index.logs_dir / "loop_history.jsonl").read_text(encoding="utf-8")
+            self.assertNotIn("sk-live-9999", log_text)
+            self.assertNotIn("AIzaSy0123456789abcdef12", log_text)
+
+            loop.llm = CapturingLLM([
+                AssistantMessage(tool_calls=[ToolCall(name="boom")]),
+                AssistantMessage(text="done"),
+            ])
+            events = [event async for event in loop.stream_events("run tool")]
+            result = next(event["tool_result"] for event in events if event["type"] == "tool_result")
+            self.assertIs(result["metadata"]["retryable"], True)
+            outputs = [
+                json.dumps(events), json.dumps(loop.llm.calls),
+                (index.logs_dir / "tool_calls.jsonl").read_text(encoding="utf-8"),
+                (index.logs_dir / "loop_history.jsonl").read_text(encoding="utf-8"),
+            ]
+            for output in outputs:
+                self.assertIn("<redacted>", output)
+                for secret in ("topsecret123", "sk-tool-777", "test-token-abc", "nested-secret"):
+                    self.assertNotIn(secret, output)
+
+    def test_build_runtime_uses_workspace_root_llm_config(self):
+        from agent_runtime.config import load_agent_config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "workspace"
+            (ws / "configs").mkdir(parents=True)
+            (ws / "configs" / "agent.local.yaml").write_text(
+                "llm:\n  api_key: ws-loop-key\n  model: custom-loop-model\n  base_url: https://loop.example.invalid/v1\n",
+                encoding="utf-8",
+            )
+            load_agent_config.cache_clear()
+            try:
+                with patch.dict("os.environ", {}, clear=True), \
+                     patch("agent_runtime.loop.OpenAICompatibleLLM") as llm_cls:
+                    build_runtime(ws, adapter_specs=[])
+                llm_cls.assert_called_once_with(
+                    model="custom-loop-model",
+                    base_url="https://loop.example.invalid/v1",
+                    api_key="ws-loop-key",
+                )
+            finally:
+                load_agent_config.cache_clear()
+
+    def test_missing_workspace_key_does_not_fall_back_to_launch_directory(self):
+        from agent_runtime.config import load_agent_config
+
+        self.addCleanup(load_agent_config.cache_clear)
+        load_agent_config.cache_clear()
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", {}, clear=True):
+            launch = Path(tmp).resolve()
+            workspace = launch / "project"
+            for root, settings in [(launch, "api_key: launch-only"), (workspace, "model: workspace-only")]:
+                (root / "configs").mkdir(parents=True)
+                (root / "configs/agent.local.yaml").write_text(f"llm:\n  {settings}\n", encoding="utf-8")
+            with chdir(launch), self.assertRaisesRegex(RuntimeError, "API_KEY"):
+                build_runtime(workspace, adapter_specs=[])

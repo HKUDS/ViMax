@@ -436,10 +436,9 @@ def test_frames_authorization_and_terminal_failure(tmp_path, model, monkeypatch)
 def test_image_codegen_local_and_import(tmp_path, model, monkeypatch):
     from PIL import Image
     import tools.image_generator_openrouter_api as api
-    from agent_runtime import vimax_adapters as adapters
-    monkeypatch.setattr(adapters, "image_api_key", lambda: "test-only")
-    monkeypatch.setattr(adapters, "image_model", lambda: "openai/gpt-image-2")
-    monkeypatch.setattr(adapters, "image_base_url", lambda: provider.ROUTER)
+    monkeypatch.setenv("VIMAX_IMAGE_API_KEY", "test-only")
+    monkeypatch.setenv("VIMAX_IMAGE_MODEL", "openai/gpt-image-2")
+    monkeypatch.setenv("VIMAX_IMAGE_BASE_URL", provider.ROUTER)
     submitted = []
     buffer = BytesIO()
     Image.new("RGB", (320, 180), "orange").save(buffer, format="PNG")
