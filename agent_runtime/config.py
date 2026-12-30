@@ -91,6 +91,13 @@ def image_base_url(workspace_root: str | Path = ".") -> str:
 
 
 def image_api_key(workspace_root: str | Path = ".") -> str:
+    if api_provider_from_base_url(image_base_url(workspace_root)) == "lxmone":
+        fallback = (
+            llm_api_key(workspace_root)
+            if api_provider_from_base_url(llm_base_url(workspace_root)) == "lxmone"
+            else ""
+        )
+        return config_value("image", "api_key", ["VIMAX_IMAGE_API_KEY", "LXMONE_API_KEY"], fallback, workspace_root)
     return config_value("image", "api_key", ["VIMAX_IMAGE_API_KEY", "VIMAX_LLM_API_KEY", "VIMAX_API_KEY"], llm_api_key(workspace_root), workspace_root)
 
 
@@ -136,6 +143,13 @@ def video_base_url(workspace_root: str | Path = ".") -> str:
 
 
 def video_api_key(workspace_root: str | Path = ".") -> str:
+    if api_provider_from_base_url(video_base_url(workspace_root)) == "lxmone":
+        fallback = (
+            llm_api_key(workspace_root)
+            if api_provider_from_base_url(llm_base_url(workspace_root)) == "lxmone"
+            else ""
+        )
+        return config_value("video", "api_key", ["VIMAX_VIDEO_API_KEY", "LXMONE_API_KEY"], fallback, workspace_root)
     return config_value("video", "api_key", ["VIMAX_VIDEO_API_KEY", "VIMAX_LLM_API_KEY", "VIMAX_API_KEY"], llm_api_key(workspace_root), workspace_root)
 
 

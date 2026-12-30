@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, patch
 from PIL import Image
 
 from agent_runtime import adaptive_provider
-from agent_runtime.config import api_provider_from_base_url, load_agent_config
+from agent_runtime.config import api_provider_from_base_url, image_api_key, load_agent_config, video_api_key
 from agent_runtime.framing import shared_ratios
 from agent_runtime.vimax_adapters import _build_image_generator, _build_video_generator
 from interfaces.image_output import ImageOutput
@@ -493,26 +493,36 @@ class LxmoneVideoGeneratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Authorization", bounce_calls[2]["headers"])
 
     async def test_content_409_triggers_poll_retry_before_download(self):
+        sleeps: list[float] = []
+
+        async def fake_sleep(seconds: float) -> None:
+            sleeps.append(seconds)
+
         post = AsyncMock(return_value=(202, {"id": "job-409", "status": "queued"}, {}))
         poll = AsyncMock(return_value=(200, {"status": "completed"}, {}))
         download = AsyncMock(
             side_effect=[
+                (409, b'{"error":"still finalizing"}', {}),
+                (409, b'{"error":"still finalizing"}', {}),
                 (409, b'{"error":"still finalizing"}', {}),
                 (200, VALID_MP4_BYTES, {}),
             ]
         )
         gen = VideoGeneratorLxmoneAPI(api_key="test-key")
         with (
-            patch.dict(os.environ, {"VIMAX_VIDEO_POLL_INTERVAL_SECONDS": "0"}, clear=True),
+            patch.dict(os.environ, {"VIMAX_VIDEO_POLL_INTERVAL_SECONDS": "1"}, clear=True),
             patch.object(vid_api, "_post_json", post),
             patch.object(vid_api, "_get_json", poll),
             patch.object(vid_api, "_download_bytes", download),
+            patch.object(vid_api.asyncio, "sleep", fake_sleep),
         ):
             output = await gen.generate_single_video("Clouds drifting")
 
         self.assertEqual(output.data, VALID_MP4_BYTES)
-        self.assertEqual(download.await_count, 2)
+        self.assertEqual(download.await_count, 4)
         self.assertEqual(post.await_count, 1)
+        # Initial poll=1s, then exponential backoff across repeated /content 409s: 1s, 2s, 4s
+        self.assertEqual(sleeps, [1.0, 1.0, 2.0, 4.0])
 
     def test_mp4_header_validation(self):
         _validate_mp4_bytes(VALID_MP4_BYTES)
@@ -659,6 +669,59 @@ class LxmoneOptInWiringTests(unittest.TestCase):
         self.assertIsInstance(vid_gen, VideoGeneratorLxmoneAPI)
         self.assertEqual(vid_gen.model, "seedance-2.6-flash")
         self.assertEqual(ratios, ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"])
+
+    def test_lxmone_api_key_precedence_and_no_cross_provider_llm_key_leak(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            (ws / "configs").mkdir()
+            (ws / "configs" / "agent.local.yaml").write_text(
+                "\n".join(
+                    [
+                        "llm:",
+                        "  model_provider: openai",
+                        "  model: openai/gpt-6.3-astra",
+                        "  base_url: https://openrouter.ai/api/v1",
+                        "  api_key: openrouter-llm-secret",
+                        "image:",
+                        "  model: seedream-5.5",
+                        "  base_url: https://lxmone.xyz/v1",
+                        "video:",
+                        "  model: seedance-2.6-flash",
+                        "  base_url: https://lxmone.xyz/v1",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            # 1. With LXMONE_API_KEY set, image/video use it instead of OpenRouter llm.api_key
+            with patch.dict(os.environ, {"LXMONE_API_KEY": "lxmone-env-secret"}, clear=True):
+                self.assertEqual(image_api_key(ws), "lxmone-env-secret")
+                self.assertEqual(video_api_key(ws), "lxmone-env-secret")
+                img_gen = _build_image_generator(ws)
+                vid_gen = _build_video_generator(ws)
+                self.assertEqual(img_gen.api_key, "lxmone-env-secret")
+                self.assertEqual(vid_gen.api_key, "lxmone-env-secret")
+
+            # 2. Without LXMONE_API_KEY, do NOT leak unrelated OpenRouter llm.api_key to lxmone.xyz
+            with patch.dict(os.environ, {"VIMAX_LLM_API_KEY": "yunwu-llm-secret"}, clear=True):
+                self.assertEqual(image_api_key(ws), "")
+                self.assertEqual(video_api_key(ws), "")
+                with self.assertRaises(RuntimeError):
+                    _build_image_generator(ws)
+                with self.assertRaises(RuntimeError):
+                    _build_video_generator(ws)
+
+            # 3. VIMAX_IMAGE_API_KEY / VIMAX_VIDEO_API_KEY still take precedence over LXMONE_API_KEY
+            with patch.dict(
+                os.environ,
+                {
+                    "LXMONE_API_KEY": "lxmone-env-secret",
+                    "VIMAX_IMAGE_API_KEY": "explicit-img-key",
+                    "VIMAX_VIDEO_API_KEY": "explicit-vid-key",
+                },
+                clear=True,
+            ):
+                self.assertEqual(image_api_key(ws), "explicit-img-key")
+                self.assertEqual(video_api_key(ws), "explicit-vid-key")
 
     def test_adaptive_provider_opt_in_capabilities_for_lxmone(self):
         with patch.dict(

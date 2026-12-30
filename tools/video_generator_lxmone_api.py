@@ -358,6 +358,7 @@ class VideoGeneratorLxmoneAPI:
         last_status = last_payload.get("status") if isinstance(last_payload, dict) else None
         next_delay = poll_interval_seconds
         backoff_attempt = 0
+        content_backoff_attempt = 0
 
         while deadline is None or loop.time() < deadline:
             await asyncio.sleep(next_delay)
@@ -467,10 +468,10 @@ class VideoGeneratorLxmoneAPI:
                     hard_timeout_seconds=request_timeout_seconds,
                     api_key=key,
                     poll_interval_seconds=poll_interval_seconds,
-                    backoff_attempt=backoff_attempt + 1,
+                    backoff_attempt=content_backoff_attempt + 1,
                 )
                 if retry_wait is not None:
-                    backoff_attempt += 1
+                    content_backoff_attempt += 1
                     next_delay = retry_wait
                     continue
 
