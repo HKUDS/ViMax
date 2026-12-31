@@ -49,12 +49,16 @@ Change both `model` and `base_url` in the indicated section and use a key for th
 | `video` | Veo 3.1 Fast | `veo3.1-fast` | `https://yunwu.ai` |
 | `image` | Gemini Flash Image (Google direct) | `gemini-2.5-flash-image` | `https://generativelanguage.googleapis.com` |
 | `video` | Gemini Omni Flash (Google direct) | `gemini-omni-1.2-flash` | `https://generativelanguage.googleapis.com` |
+| `image` | ImagineArt 2.0 | `imagineart-2.0` | `https://api.imagine.art/v1` |
+| `video` | Seedance 2.0 (ImagineArt) | `seedance-2.0` | `https://api.imagine.art/v1` |
 
 For MiniMax M4 on OpenRouter, keep `llm.model_provider: openai`. Nano Banana 3 accepts up to 14 reference images per request. In the Web UI, the aspect ratio picker lists formats supported by **both** the selected image and video models.
 
 HappyWan accepts text, a first frame, or first and last frames. ViMax defaults to 8 seconds at 720p with audio enabled. Set `VIMAX_OPENROUTER_VIDEO_DURATION` to 2–45 whole seconds, `VIMAX_OPENROUTER_VIDEO_RESOLUTION` to `480p`, `720p`, or `1080p`, and `VIMAX_OPENROUTER_GENERATE_AUDIO=false` for silent video.
 
 For Google direct, set the corresponding ViMax API key to your Gemini API key. For chat, use `llm.model_provider: openai`, the Gemini chat model ID, and `llm.base_url: https://generativelanguage.googleapis.com/v1beta/openai/`. [Omni](https://ai.google.dev/gemini-api/docs/omni) uses the native Interactions API and accepts text, a first frame, or first and last frames. No SDK upgrade is required.
+
+For ImagineArt, set the image and video keys to your ImagineArt API key. Keyframes with reference images automatically use the model's edit variant (for example `imagineart-2.0-edit`, up to 3 references) and clips with keyframes use the frames variant (for example `seedance-2.0-frames`, first and optional last frame); local reference files are uploaded through the ImagineArt assets endpoint. Other catalog models work by changing the model ID, such as `imagineart-1.5-pro` for images or `kling-4.0` for video. Set `VIMAX_IMAGINEART_VIDEO_DURATION` (whole seconds) and `VIMAX_IMAGINEART_VIDEO_RESOLUTION` (for example `720P`) to override the video model defaults. Model inputs and prices are listed at [platform.imagine.art/docs](https://platform.imagine.art/docs).
 
 For a temporary switch, set `VIMAX_IMAGE_MODEL` and `VIMAX_IMAGE_BASE_URL`, or `VIMAX_VIDEO_MODEL` and `VIMAX_VIDEO_BASE_URL`, before starting ViMax.
 
