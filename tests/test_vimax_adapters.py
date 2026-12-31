@@ -259,6 +259,85 @@ class ViMaxAdapterTests(unittest.IsolatedAsyncioTestCase):
 
 
 
+    async def test_continue_interrupted_script_planning_without_resubmitting_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            index = SessionIndex(tmp)
+            adapter = ViMaxAdapters(Path(tmp), index)
+            with patch("agent_runtime.vimax_adapters._build_chat_model", return_value=object()), \
+                 patch("agent_runtime.vimax_adapters.Idea2VideoPipeline", FakeIdeaPipeline):
+                with patch("agent_runtime.vimax_adapters.Script2VideoPipeline", FailingScriptPipeline):
+                    first = await adapter.vimax_narrative_planning({"script": "A red ball rolls.", "style": "noir"})
+                self.assertFalse(first.ok)
+                with patch("agent_runtime.vimax_adapters.Script2VideoPipeline", FakeScriptPipeline):
+                    resumed = await adapter.vimax_narrative_planning({})
+
+            self.assertTrue(resumed.ok, resumed.content)
+            self.assertEqual(resumed.metadata["session_id"], first.metadata["session_id"])
+            self.assertIn("script2video/storyboard.json", resumed.metadata["generated"])
+            self.assertFalse((index.working_dir() / "idea2video" / "story.txt").exists())
+
+    async def test_resume_script_after_model_setup_failed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            index = SessionIndex(tmp)
+            adapter = ViMaxAdapters(Path(tmp), index)
+            with patch("agent_runtime.vimax_adapters._build_chat_model", side_effect=RuntimeError("not configured")):
+                first = await adapter.vimax_narrative_planning({"script": "A red ball rolls."})
+            self.assertFalse(first.ok)
+            session_id = first.metadata["session_id"]
+            index.create(idea="Another project")
+            with patch("agent_runtime.vimax_adapters._build_chat_model", return_value=object()), \
+                 patch("agent_runtime.vimax_adapters.Idea2VideoPipeline", FakeIdeaPipeline), \
+                 patch("agent_runtime.vimax_adapters.Script2VideoPipeline", FakeScriptPipeline):
+                resumed = await adapter.vimax_narrative_planning({"session_id": session_id})
+
+            self.assertTrue(resumed.ok, resumed.content)
+            self.assertEqual(resumed.metadata["session_id"], session_id)
+            self.assertIn("script2video/storyboard.json", resumed.metadata["generated"])
+            script_path = index.working_dir(session_id) / "script2video" / "script.txt"
+            self.assertEqual(script_path.read_text(encoding="utf-8"), "A red ball rolls.")
+
+    async def test_resume_legacy_session_uses_revised_script_and_saved_preferences(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            index = SessionIndex(tmp)
+            index.create(idea="Original script", user_requirement="one shot", style="noir")
+            script_path = index.working_dir() / "script2video" / "script.txt"
+            script_path.write_bytes(b"Revised script.\r\n")
+            adapter = ViMaxAdapters(Path(tmp), index)
+            with patch("agent_runtime.vimax_adapters._build_chat_model", return_value=object()), \
+                 patch("agent_runtime.vimax_adapters.Idea2VideoPipeline", FakeIdeaPipeline), \
+                 patch.object(Script2VideoPipeline, "plan_text_artifacts") as plan:
+                resumed = await adapter.vimax_narrative_planning({})
+            self.assertTrue(resumed.ok, resumed.content)
+            self.assertEqual(plan.await_args.kwargs["script"], "Revised script.\n")
+            self.assertEqual(plan.await_args.kwargs["user_requirement"], "one shot")
+            self.assertEqual(plan.await_args.kwargs["style"], "noir")
+            self.assertEqual(script_path.read_bytes(), b"Revised script.\r\n")
+
+    async def test_resume_does_not_plan_from_an_empty_script_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            index = SessionIndex(tmp)
+            index.create(idea="Original script")
+            script_path = index.working_dir() / "script2video" / "script.txt"
+            script_path.write_text("  ", encoding="utf-8")
+            adapter = ViMaxAdapters(Path(tmp), index)
+            with patch("agent_runtime.vimax_adapters._build_chat_model", side_effect=RuntimeError("unexpected model")) as build:
+                resumed = await adapter.vimax_narrative_planning({})
+            self.assertFalse(resumed.ok)
+            build.assert_not_called()
+            self.assertEqual(script_path.read_text(encoding="utf-8"), "  ")
+
+    async def test_narrative_continuation_does_not_expand_a_novel_as_an_idea(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            adapter = ViMaxAdapters(Path(tmp), SessionIndex(tmp))
+            with patch("agent_runtime.vimax_adapters._build_novel_pipeline", side_effect=RuntimeError("not configured")):
+                first = await adapter.vimax_novel_planning({"novel_text": "Chapter one."})
+            self.assertFalse(first.ok)
+            with patch("agent_runtime.vimax_adapters._build_chat_model", side_effect=RuntimeError("unexpected idea")) as build:
+                resumed = await adapter.vimax_narrative_planning({})
+            self.assertFalse(resumed.ok)
+            self.assertIn("vimax_novel_planning", resumed.content)
+            build.assert_not_called()
+
     async def test_active_session_without_new_input_continues_existing_idea(self):
         with tempfile.TemporaryDirectory() as tmp:
             index = SessionIndex(tmp)
