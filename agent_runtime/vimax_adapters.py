@@ -57,7 +57,7 @@ def build_vimax_adapter_specs(workspace_root: str | Path, session_index: Any) ->
                 "Create or revise ViMax structured text artifacts for the active session. "
                 "Idea mode writes story, characters, script, and scene-level storyboard/shot_decomposition/camera_tree under idea2video/scene_<idx>/. "
                 "Script mode writes characters, storyboard, shot_decomposition, and camera_tree under script2video/. "
-                "Pass the active session_id from prompt context when the user is working in the selected project. An empty active session is initialized in place; a different source on a non-empty session creates a new session instead of overwriting existing artifacts. If idea/script/revision_target are omitted and the active session has an idea, continue that session and fill missing structured text artifacts. "
+                "Pass the active session_id from prompt context when the user is working in the selected project. An empty active session is initialized in place; a different source on a non-empty session creates a new session instead of overwriting existing artifacts. Omit idea/script/revision_target to continue the session's existing idea or script and fill missing structured text artifacts. "
                 "It does not generate keyframes, video clips, or final video. Call this before revising storyboard/shots when those artifacts do not exist."
             ),
             handler=adapter.vimax_narrative_planning,
@@ -112,9 +112,14 @@ class ViMaxAdapters:
         idea = str(args.get("idea", "") or "").strip()
         script = str(args.get("script", "") or "").strip()
         user_requirement = str(args.get("user_requirement", "") or "").strip()
-        requested_style = str(args.get("style", "") or "").strip()
-        style = requested_style
-        session = self._resolve_session(str(args.get("session_id", "") or ""), idea=idea, script=script, user_requirement=user_requirement, style=requested_style)
+        style = str(args.get("style", "") or "").strip()
+        session = self._resolve_session(
+            str(args.get("session_id", "") or ""),
+            requested_source=idea or script,
+            workflow="idea2video" if idea else "script2video",
+            user_requirement=user_requirement,
+            style=style,
+        )
         session_id = session["session_id"]
         working_dir = self.session_index.working_dir(session_id)
         idea_dir = working_dir / "idea2video"
@@ -122,22 +127,39 @@ class ViMaxAdapters:
         idea_dir.mkdir(parents=True, exist_ok=True)
         script_dir.mkdir(parents=True, exist_ok=True)
 
+        reuse_script = False
         if not idea and not script:
             revision_target = str(args.get("revision_target") or "").strip()
             if revision_target:
                 return await self._revise_narrative_artifact(session_id, working_dir, revision_target, str(args.get("revision_instruction") or "").strip(), runtime)
-            session_idea = str(session.get("idea") or "").strip()
-            if session_idea:
-                idea = session_idea
-                user_requirement = user_requirement or str(session.get("user_requirement") or "").strip()
-                style = requested_style or str(session.get("style") or "").strip()
+            # Older sessions stored every source in "idea" without a workflow.
+            source = str(session.get("idea") or "").strip()
+            workflow = session.get("planning_workflow")
+            has_script = (script_dir / "script.txt").exists()
+            novel_path = working_dir / "novel2video" / "novel" / "novel.txt"
+            if workflow == "novel2video" or (not workflow and novel_path.exists()):
+                return ToolResult(
+                    "vimax_narrative_planning", False,
+                    "Use `vimax_novel_planning` with the novel text to continue this session.",
+                    {"error_type": "missing_input", "session_id": session_id},
+                )
+            if workflow == "script2video" or (not workflow and has_script):
+                reuse_script = has_script
+                script = source
             else:
-                return ToolResult("vimax_narrative_planning", False, "Provide `idea`, `script`, a revision target, or an active session with an existing idea for narrative planning.", {"error_type": "missing_input", "session_id": session_id})
+                idea = source
+            if not idea and not script and not reuse_script:
+                return ToolResult("vimax_narrative_planning", False, "Provide `idea`, `script`, a revision target, or an active session with an existing idea or script for narrative planning.", {"error_type": "missing_input", "session_id": session_id})
+            user_requirement = user_requirement or str(session.get("user_requirement") or "").strip()
 
         style = style or str(session.get("style") or "").strip() or "Cinematic, coherent"
         self._update_session_metadata(session_id, idea="", user_requirement="", style=style)
 
         try:
+            if reuse_script:
+                script = _resolve_artifact_path(working_dir, "script2video/script.txt").read_text(encoding="utf-8")
+                if not script.strip():
+                    raise ValueError("The saved script is empty. Provide the script to continue planning.")
             self.session_index.update_stage(session_id, "narrative_planning", "Generating structured text artifacts")
             if runtime:
                 runtime.emit_progress("Starting narrative planning", stage="starting", metadata={"session_id": session_id})
@@ -191,7 +213,8 @@ class ViMaxAdapters:
                         {"session_id": session_id, "scene_index": idx},
                     )
             else:
-                (script_dir / "script.txt").write_text(script, encoding="utf-8")
+                if not reuse_script:
+                    (script_dir / "script.txt").write_text(script, encoding="utf-8")
                 script_pipeline = Script2VideoPipeline(chat_model=chat_model, image_generator=dummy, video_generator=dummy, working_dir=str(script_dir))
                 if runtime:
                     runtime.emit_progress("Script pipeline initialized", stage="script_pipeline_ready", metadata={"session_id": session_id})
@@ -307,7 +330,7 @@ class ViMaxAdapters:
             return ToolResult("vimax_novel_planning", False, "novel_text is required for novel planning.", {"error_type": "missing_input"})
 
         session_id_arg = str(args.get("session_id", "") or "").strip()
-        session = self._resolve_session(session_id_arg, idea=novel_text, script="", user_requirement=user_requirement, style=style)
+        session = self._resolve_session(session_id_arg, requested_source=novel_text, workflow="novel2video", user_requirement=user_requirement, style=style)
         session_id = session["session_id"]
         working_dir = self.session_index.working_dir(session_id)
         novel_dir = working_dir / "novel2video"
@@ -444,8 +467,7 @@ class ViMaxAdapters:
         _write_render_status(working_dir, status="dependency_missing", payload=payload)
         return ToolResult("vimax_render_video", False, "No render mode matched current session.", payload)
 
-    def _resolve_session(self, session_id: str, *, idea: str, script: str, user_requirement: str, style: str) -> dict[str, Any]:
-        requested_source = idea or script
+    def _resolve_session(self, session_id: str, *, requested_source: str, workflow: str, user_requirement: str, style: str) -> dict[str, Any]:
         if session_id:
             session = self.session_index.get(session_id)
             if session is None:
@@ -463,7 +485,7 @@ class ViMaxAdapters:
                     session = self.session_index.create(idea=requested_source, user_requirement=user_requirement, style=style)
             else:
                 session = self.session_index.active() or self.session_index.create(idea=requested_source, user_requirement=user_requirement, style=style)
-        self._update_session_metadata(session["session_id"], idea=requested_source, user_requirement=user_requirement, style=style)
+        self._update_session_metadata(session["session_id"], idea=requested_source, workflow=workflow, user_requirement=user_requirement, style=style)
         return self.session_index.get(session["session_id"]) or session
 
     def _session_is_empty(self, session: dict[str, Any]) -> bool:
@@ -477,13 +499,15 @@ class ViMaxAdapters:
             return False
         return not any(self.session_index.artifact_checklist(session_id).values())
 
-    def _update_session_metadata(self, session_id: str, *, idea: str, user_requirement: str, style: str) -> None:
+    def _update_session_metadata(self, session_id: str, *, idea: str, user_requirement: str, style: str, workflow: str = "") -> None:
         data = self.session_index.load()
         record = data.get("sessions", {}).get(session_id)
         if not isinstance(record, dict):
             return
-        if idea and not record.get("idea"):
-            record["idea"] = idea
+        if idea:
+            if not record.get("idea"):
+                record["idea"] = idea
+            record["planning_workflow"] = workflow
         if user_requirement:
             record["user_requirement"] = user_requirement
         if style:
