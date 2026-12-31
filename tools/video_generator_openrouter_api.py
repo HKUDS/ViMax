@@ -36,6 +36,10 @@ def _emit_progress(progress, stage: str, message: str, metadata: dict | None = N
         progress(stage, message, metadata or {})
 
 
+def _retryable_read(status: int) -> bool:
+    return status in {408, 409, 425, 429} or 500 <= status < 600
+
+
 class VideoJobFailed(RuntimeError):
     """Definitive rejection or terminal failure, not a transport timeout."""
 
@@ -113,20 +117,37 @@ class VideoGeneratorOpenRouterAPI:
         if not poll_url.startswith(self.base_url + "/"):
             raise ValueError("Unexpected video polling endpoint.")
         deadline = asyncio.get_running_loop().time() + query_timeout_seconds if query_timeout_seconds > 0 else None
-        last_payload = initial or {}
-        last_status = last_payload.get("status")
+        last_status = (initial or {}).get("status")
+        last_error = None
         while deadline is None or asyncio.get_running_loop().time() < deadline:
-            await asyncio.sleep(poll_interval_seconds)
-            poll_status, poll_payload = await _get_json(
-                poll_url,
-                headers=headers,
-                timeout=timeout,
-                hard_timeout_seconds=request_timeout_seconds,
-            )
-            if poll_status >= 400:
-                raise RuntimeError(f"OpenRouter video poll failed with HTTP {poll_status}: {poll_payload}")
-            last_payload = poll_payload
-            status = poll_payload.get("status")
+            # Both the poll delay and a stalled GET count toward the same job deadline.
+            window = asyncio.timeout_at(deadline)
+            try:
+                async with window:
+                    await asyncio.sleep(poll_interval_seconds)
+                    poll_status, poll_payload = await _get_json(
+                        poll_url,
+                        headers=headers,
+                        timeout=timeout,
+                        hard_timeout_seconds=request_timeout_seconds,
+                    )
+            except (aiohttp.ClientError, TimeoutError) as exc:
+                if window.expired():
+                    break
+                last_error = type(exc).__name__
+            else:
+                if _retryable_read(poll_status):
+                    last_error = f"HTTP {poll_status}"
+                elif poll_status >= 400:
+                    raise RuntimeError(f"OpenRouter video poll failed with HTTP {poll_status} for job {job_id}")
+                elif not isinstance(poll_payload, dict) or not isinstance(poll_payload.get("status"), str):
+                    last_error = f"HTTP {poll_status}: invalid status response"
+                else:
+                    last_error = None
+            if last_error:
+                _emit_progress(progress, "video_query_error", "OpenRouter video status read failed", {"model": self.model, "job_id": job_id, "error": last_error})
+                continue
+            status = poll_payload["status"]
             last_status = status
             _emit_progress(progress, "video_status", f"OpenRouter video generation status: {status}", {"model": self.model, "job_id": job_id, "status": status})
 
@@ -137,20 +158,33 @@ class VideoGeneratorOpenRouterAPI:
                 else:
                     content_url = f"{self.base_url}/videos/{job_id}/content?index=0"
                 _emit_progress(progress, "video_download_start", "Downloading OpenRouter video output", {"model": self.model, "job_id": job_id})
-                download_status, data = await _get_bytes(
-                    content_url,
-                    headers=headers if _needs_authorization(content_url) else {},
-                    timeout=timeout,
-                    hard_timeout_seconds=request_timeout_seconds,
-                )
-                if download_status >= 400:
-                    raise RuntimeError(f"OpenRouter video content download failed with HTTP {download_status}: {data[:500]!r}")
+                data = await self._download_video(content_url, job_id, request_timeout_seconds, poll_interval_seconds, progress)
                 _emit_progress(progress, "video_completed", "OpenRouter video generation completed and downloaded", {"model": self.model, "job_id": job_id})
                 return VideoOutput(fmt="bytes", ext="mp4", data=data)
             if status in {"failed", "cancelled", "expired"}:
                 raise VideoJobFailed(f"OpenRouter video generation {status} for job {job_id}: {poll_payload.get('error') or poll_payload}")
 
-        raise RuntimeError(f"OpenRouter video generation timed out after {query_timeout_seconds:g}s for job {job_id}; last_status={last_status}; last_payload={last_payload}")
+        raise RuntimeError(f"OpenRouter video generation timed out after {query_timeout_seconds:g}s for job {job_id}; last_status={last_status}; last_error={last_error}")
+
+    async def _download_video(self, url, job_id, request_timeout, interval, progress):
+        # Retry only the GET for this completed job, never the billable creation request.
+        headers = self._headers() if _needs_authorization(url) else {}
+        timeout = aiohttp.ClientTimeout(total=request_timeout)
+        for attempt in range(3):
+            if attempt:
+                await asyncio.sleep(min(interval, 2 ** (attempt - 1)))
+            try:
+                status, data = await _get_bytes(url, headers=headers, timeout=timeout, hard_timeout_seconds=request_timeout)
+            except (aiohttp.ClientError, TimeoutError) as exc:
+                error = type(exc).__name__
+            else:
+                if 200 <= status < 300 and data:
+                    return data
+                error = f"HTTP {status}"
+                if status >= 400 and not _retryable_read(status):
+                    break
+            _emit_progress(progress, "video_download_error", "OpenRouter video download failed", {"model": self.model, "job_id": job_id, "error": error, "attempt": attempt + 1})
+        raise RuntimeError(f"OpenRouter video content download failed with {error} for job {job_id}")
 
     def _headers(self) -> dict[str, str]:
         headers = {
@@ -222,11 +256,15 @@ async def _post_json(url: str, *, headers: dict[str, str], payload: dict, timeou
     return await asyncio.wait_for(request(), timeout=hard_timeout_seconds + 5)
 
 
-async def _get_json(url: str, *, headers: dict[str, str], timeout: aiohttp.ClientTimeout, hard_timeout_seconds: float) -> tuple[int, dict]:
-    async def request() -> tuple[int, dict]:
+async def _get_json(url: str, *, headers: dict[str, str], timeout: aiohttp.ClientTimeout, hard_timeout_seconds: float) -> tuple[int, dict | None]:
+    async def request() -> tuple[int, dict | None]:
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.get(url, headers=headers) as response:
-                return response.status, await response.json(content_type=None)
+                try:
+                    payload = await response.json(content_type=None)
+                except ValueError:  # an error page instead of JSON
+                    return response.status, None
+                return response.status, payload if isinstance(payload, dict) else None
 
     return await asyncio.wait_for(request(), timeout=hard_timeout_seconds + 5)
 

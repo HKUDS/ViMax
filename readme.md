@@ -42,6 +42,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## News
 
+- **2026-12-31** ViMax retries OpenRouter status checks and downloads without resubmitting video jobs ([#125](https://github.com/HKUDS/ViMax/pull/125)). The CLI stops reading oversized files at the character limit ([#122](https://github.com/HKUDS/ViMax/pull/122)).
 - **2026-12-30** Adaptive Mode now keeps `@` references intact when assets are renamed and their old filenames are reused ([#123](https://github.com/HKUDS/ViMax/pull/123)).
 - **2026-12-29** Restricted file searches to the workspace and hardened shell execution ([#114](https://github.com/HKUDS/ViMax/pull/114)). Malformed tool calls no longer run with default arguments ([#116](https://github.com/HKUDS/ViMax/pull/116)).
 - **2026-12-28** Fixed multi-turn tool calls with the **MiniMax M4** API ([#109](https://github.com/HKUDS/ViMax/pull/109)), tightened Web UI file and request checks ([#112](https://github.com/HKUDS/ViMax/pull/112)), and fixed workspace settings and credential redaction in errors ([#120](https://github.com/HKUDS/ViMax/pull/120)).

@@ -43,6 +43,7 @@ https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
 
 ## 动态
 
+- **2026-12-31** OpenRouter 视频状态查询或下载临时失败时，ViMax 会重试，不重复提交任务（[#125](https://github.com/HKUDS/ViMax/pull/125)）。CLI 读取文件时超过字数上限即停止（[#122](https://github.com/HKUDS/ViMax/pull/122)）。
 - **2026-12-30** 在 Adaptive Mode 下，素材改名后即使旧文件名被复用，`@` 仍指向原素材（[#123](https://github.com/HKUDS/ViMax/pull/123)）。
 - **2026-12-29** 将文件搜索限定在工作区内，加强 Shell 执行防护（[#114](https://github.com/HKUDS/ViMax/pull/114)）。工具调用格式错误时，不再按默认参数执行（[#116](https://github.com/HKUDS/ViMax/pull/116)）。
 - **2026-12-28** 修复直连 **MiniMax M4** 时多轮工具调用丢失上下文的问题（[#109](https://github.com/HKUDS/ViMax/pull/109)），加强 Web UI 文件访问与请求校验（[#112](https://github.com/HKUDS/ViMax/pull/112)），修复工作区配置读取问题并对错误信息中的密钥脱敏（[#120](https://github.com/HKUDS/ViMax/pull/120)）。
