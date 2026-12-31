@@ -8,6 +8,8 @@ import sys
 
 from agent_runtime.mcp_jobs import MCPJobs, PIPELINES
 
+MAX_SOURCE_CHARS = 200_000
+
 
 def execute(args, workspace):
     if args.command == "skills":
@@ -22,10 +24,15 @@ def execute(args, workspace):
     if args.command in ("plan", "render") and not args.confirm:
         return {"status": "confirmation_required", "message": "Confirm this operation separately with --confirm."}
     if args.command == "plan":
-        source = args.text if args.text is not None else (
-            sys.stdin.read(200_001) if args.file == "-" else Path(args.file).read_text(encoding="utf-8"))
-        if not source.strip() or len(source) > 200_000:
-            raise ValueError("Source must contain 1 to 200000 characters.")
+        if args.text is not None:
+            source = args.text
+        elif args.file == "-":
+            source = sys.stdin.read(MAX_SOURCE_CHARS + 1)
+        else:
+            with Path(args.file).open(encoding="utf-8") as file:
+                source = file.read(MAX_SOURCE_CHARS + 1)
+        if len(source) > MAX_SOURCE_CHARS or not source.strip():
+            raise ValueError(f"Source must contain 1 to {MAX_SOURCE_CHARS} characters.")
         if len(args.name) > 64 or len(args.requirements) > 4096 or len(args.style) > 1024:
             raise ValueError("Project name, requirements or style is too long.")
     jobs = MCPJobs(workspace, worker_entry=Path(__file__).with_name("main_mcp.py").resolve())
