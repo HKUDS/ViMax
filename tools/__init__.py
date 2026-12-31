@@ -3,6 +3,7 @@ from .protocols import ImageGenerator, VideoGenerator
 from .render_backend import RenderBackend
 
 # image generators
+from .pixeldojo import ImageGeneratorPixelDojo, VideoGeneratorPixelDojo
 from .image_generator_doubao_seedream_yunwu_api import ImageGeneratorDoubaoSeedreamYunwuAPI
 from .image_generator_nanobanana_google_api import ImageGeneratorNanobananaGoogleAPI
 from .image_generator_nanobanana_yunwu_api import ImageGeneratorNanobananaYunwuAPI
@@ -21,6 +22,7 @@ from .video_generator_veo_yunwu_api import VideoGeneratorVeoYunwuAPI
 
 
 __all__ = [
+    "ImageGeneratorPixelDojo", "VideoGeneratorPixelDojo",
     "ImageGenerator",
     "VideoGenerator",
     "RenderBackend",

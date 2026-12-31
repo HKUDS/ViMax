@@ -1,0 +1,12 @@
+# Replace the corresponding blocks in idea2video.yaml or script2video.yaml.
+# Set PIXELDOJO_API_KEY in the environment. Calls consume PixelDojo credits.
+image_generator:
+  class_path: tools.ImageGeneratorPixelDojo
+  init_args: {}
+  max_requests_per_minute: 10
+video_generator:
+  class_path: tools.VideoGeneratorPixelDojo
+  init_args:
+    duration: 5
+    resolution: 720p
+  max_requests_per_minute: 2
