@@ -28,6 +28,21 @@ PROVIDER_PRESETS: Dict[str, Dict[str, Any]] = {
         ],
         "temperature_range": (0.0, 1.0),
     },
+    "orvado": {
+        "base_url": "https://orvado.dev/v1",
+        "env_key": "ORVADO_API_KEY",
+        "default_model": "gpt-6.1-sol",
+        "models": [
+            "gpt-6.1-sol",
+            "gpt-6.3-astra",
+            "gpt-6-astra",
+            "gemini-4-neon",
+            "gemini-4-hydrogen",
+            "gemini-3.8-flash",
+            "claude-sonnet-5-5",
+            "claude-opus-5-5",
+        ],
+    },
 }
 
 

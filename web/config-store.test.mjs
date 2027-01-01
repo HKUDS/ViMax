@@ -99,4 +99,19 @@ describe('agent config store', () => {
     expect(result.models.llm.choices).toEqual(['existing-model']);
     expect(result.sections.llm).toMatchObject({base_url: 'https://example.test/v1', has_api_key: true});
   });
+
+  it('offers Orvado presets and shared aspect ratios when configured for orvado.dev', async () => {
+    const root = await fixture();
+    const saved = await saveAgentConfig(root, {
+      sections: {
+        llm: {base_url: 'https://orvado.dev/v1', model: 'gpt-6.1-sol'},
+        image: {base_url: 'https://orvado.dev/v1', model: 'nano-banana-3'},
+        video: {base_url: 'https://orvado.dev/v1', model: 'kling-4.0'},
+      },
+    });
+    expect(saved.models.llm.choices).toContain('gemini-4-neon');
+    expect(saved.models.image.choices).toContain('gpt-image-2.6-sunburst');
+    expect(saved.models.video.choices).toContain('seedance-2.6-flash');
+    expect(saved.aspectRatios).toEqual(['16:9', '9:16', '1:1', '21:9']);
+  });
 });

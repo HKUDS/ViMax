@@ -6,6 +6,7 @@
   },
   "profiles": {
     "widePortrait": ["16:9", "9:16"],
+    "kling": ["16:9", "9:16", "1:1", "21:9"],
     "nanoBanana3": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "2:3", "3:2", "4:5", "5:4", "1:4", "4:1", "1:8", "8:1"],
     "six": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
     "seedance": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "9:21"]
@@ -14,6 +15,11 @@
     "openrouter.ai/openai/gpt-image-2": "six",
     "openrouter.ai/google/gemini-nano-banana-3": "nanoBanana3",
     "openrouter.ai/bytedance-seed/seedream-5-5": "seedance",
+    "orvado.dev/nano-banana-3": "nanoBanana3",
+    "orvado.dev/nano-banana-pro": "nanoBanana3",
+    "orvado.dev/nano-banana-2.1": "nanoBanana3",
+    "orvado.dev/gpt-image-2.6-sunburst": "six",
+    "orvado.dev/gpt-image-2.6-flare": "six",
     "generativelanguage.googleapis.com/gemini-2.5-flash-image": "six",
     "yunwu.ai/gemini-2.5-flash-image": "six",
     "generativelanguage.googleapis.com/gemini-3.1-flash-lite-image": "six",
@@ -25,6 +31,15 @@
     "openrouter.ai/minimax/hailuo-3-max": "six",
     "openrouter.ai/alibaba/happywan": "six",
     "openrouter.ai/bytedance/seedance-2.0-fast": "seedance",
+    "orvado.dev/kling-4.0": "kling",
+    "orvado.dev/kling-4.0-flash": "kling",
+    "orvado.dev/seedance-2.6": "six",
+    "orvado.dev/seedance-2.6-flash": "six",
+    "orvado.dev/seedance-2.5": "six",
+    "orvado.dev/seedance-2.0": "six",
+    "orvado.dev/seedance-2.0-fast": "six",
+    "orvado.dev/magi-2": "six",
+    "orvado.dev/runway-gen-4.5": "widePortrait",
     "generativelanguage.googleapis.com/gemini-omni-1.2-flash": "widePortrait",
     "generativelanguage.googleapis.com/veo-3.1-fast-generate-preview": "widePortrait"
   }

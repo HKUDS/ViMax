@@ -86,6 +86,11 @@ const MODEL_PRESETS = {
     image: ['openai/gpt-image-2', 'google/gemini-nano-banana-3', 'bytedance-seed/seedream-5-5', 'black-forest-labs/flux.2-klein-4b'],
     video: ['google/veo-3.1-lite', 'bytedance/seedance-2.0-fast', 'minimax/hailuo-3-max', 'alibaba/happywan'],
   },
+  'orvado.dev': {
+    llm: ['gpt-6.1-sol', 'gemini-4-neon', 'claude-sonnet-5-5', 'gpt-6.3-astra'],
+    image: ['nano-banana-3', 'gpt-image-2.6-sunburst', 'nano-banana-pro', 'gpt-image-2.6-flare'],
+    video: ['kling-4.0', 'seedance-2.6-flash', 'seedance-2.6', 'magi-2', 'runway-gen-4.5'],
+  },
   'generativelanguage.googleapis.com': {llm: ['gemini-2.5-flash', 'gemini-2.5-pro'], image: ['gemini-2.5-flash-image'], video: ['gemini-omni-1.2-flash', 'veo-3.1-fast-generate-preview']},
   'api.openai.com': {llm: ['gpt-6.3-astra', 'gpt-5.5', 'gpt-4o']},
   'api.minimax.io': {llm: ['MiniMax-M3', 'MiniMax-M2.7', 'MiniMax-M2.7-highspeed']},

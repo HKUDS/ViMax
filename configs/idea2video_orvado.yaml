@@ -1,0 +1,39 @@
+# Example Idea2Video configuration powered by a single Orvado API key.
+#
+# Leave api_key empty and export ORVADO_API_KEY in the environment to use
+# one key across LLM, image, and video stages.
+#
+# Example models available on Orvado (https://orvado.dev/v1/pricing):
+#   LLM:   gpt-6.1-sol, gemini-4-neon, claude-sonnet-5-5
+#   Image: nano-banana-3, gpt-image-2.6-sunburst, nano-banana-pro
+#   Video: kling-4.0, seedance-2.6-flash, seedance-2.6, magi-2
+
+chat_model:
+  init_args:
+    model: gpt-6.1-sol
+    model_provider: orvado
+    api_key:  # leave empty to use the ORVADO_API_KEY environment variable
+    # base_url is auto-resolved to https://orvado.dev/v1
+  max_requests_per_minute: 500
+  max_requests_per_day: 2000
+
+image_generator:
+  class_path: tools.ImageGeneratorOrvadoAPI
+  init_args:
+    model: nano-banana-3
+    api_key:  # leave empty to use the ORVADO_API_KEY environment variable
+  max_requests_per_minute: 10
+  max_requests_per_day: 500
+
+video_generator:
+  class_path: tools.VideoGeneratorOrvadoAPI
+  init_args:
+    model: kling-4.0
+    api_key:  # leave empty to use the ORVADO_API_KEY environment variable
+  max_requests_per_minute: 5
+  max_requests_per_day: 100
+
+image_selection:
+  num_candidates: 2  # 1 disables VLM selection; the chat model must support vision.
+
+working_dir: .working_dir/idea2video
