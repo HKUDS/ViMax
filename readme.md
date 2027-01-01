@@ -130,7 +130,7 @@ For scripts and other agents, see the [CLI, MCP, plugin and prompt skills guide]
 <details>
 <summary>Model configuration and keyframe selection</summary>
 
-See the [configuration template](configs/agent.example.yaml) for all fields. To keep keys outside the file, set `VIMAX_LLM_API_KEY`, `VIMAX_IMAGE_API_KEY`, and `VIMAX_VIDEO_API_KEY`.
+See the [configuration template](configs/agent.example.yaml) for all fields. To keep keys outside the file, set `VIMAX_LLM_API_KEY`, `VIMAX_IMAGE_API_KEY`, and `VIMAX_VIDEO_API_KEY`. To run LLM, image, and video stages through one endpoint and a single key, copy [configs/orvado.yaml](configs/orvado.yaml) to `configs/agent.local.yaml` and export `ORVADO_API_KEY` (see [model configuration](docs/models.md#single-key-setup-with-orvado)).
 
 By default, ViMax generates two candidate images per keyframe in parallel and uses a vision-capable chat model to select one. Set `num_candidates` to `1` for one image per keyframe without selection.
 

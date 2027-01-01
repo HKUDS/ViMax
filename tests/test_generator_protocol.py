@@ -9,6 +9,7 @@ from tools.video_generator_doubao_seedance_yunwu_api import VideoGeneratorDoubao
 from tools.video_generator_omni_google_api import VideoGeneratorOmniGoogleAPI
 from tools.video_generator_omni_yunwu_api import VideoGeneratorOmniYunwuAPI
 from tools.video_generator_openrouter_api import VideoGeneratorOpenRouterAPI
+from tools.video_generator_orvado_api import VideoGeneratorOrvadoAPI
 from tools.video_generator_veo_google_api import VideoGeneratorVeoGoogleAPI
 from tools.video_generator_veo_yunwu_api import VideoGeneratorVeoYunwuAPI
 
@@ -19,6 +20,7 @@ class TestVideoGeneratorProtocol(unittest.TestCase):
         VideoGeneratorOmniGoogleAPI,
         VideoGeneratorOmniYunwuAPI,
         VideoGeneratorOpenRouterAPI,
+        VideoGeneratorOrvadoAPI,
         VideoGeneratorVeoGoogleAPI,
         VideoGeneratorVeoYunwuAPI,
     ]

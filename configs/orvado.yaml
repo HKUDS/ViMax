@@ -1,0 +1,25 @@
+# ViMax agent runtime configuration using Orvado (single API key for LLM, Image, and Video).
+# Copy to configs/agent.local.yaml and export ORVADO_API_KEY, or set api_key locally.
+# Keep real keys out of commits.
+
+llm:
+  model_provider: openai
+  model: gpt-6.1-sol
+  max_completion_tokens: 16384
+  base_url: https://orvado.dev/v1
+  api_key: ''
+
+image:
+  model: nano-banana-3
+  base_url: https://orvado.dev/v1
+  api_key: ''
+
+# Keyframes: generate candidates concurrently and compare with the configured LLM.
+# Set to 1 to generate one image without VLM selection. The LLM must support vision.
+image_selection:
+  num_candidates: 2
+
+video:
+  model: kling-4.0
+  base_url: https://orvado.dev/v1
+  api_key: ''

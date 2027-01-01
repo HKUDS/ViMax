@@ -4,6 +4,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
 from utils.image_selection import image_candidate_count_from_config
@@ -78,7 +79,10 @@ def llm_base_url(workspace_root: str | Path = ".") -> str:
 
 
 def llm_api_key(workspace_root: str | Path = ".") -> str:
-    return config_value("llm", "api_key", ["VIMAX_LLM_API_KEY", "VIMAX_API_KEY"], "", workspace_root)
+    env_names = ["VIMAX_LLM_API_KEY", "VIMAX_API_KEY"]
+    if api_provider_from_base_url(llm_base_url(workspace_root)) == "orvado":
+        env_names.append("ORVADO_API_KEY")
+    return config_value("llm", "api_key", env_names, "", workspace_root)
 
 
 def image_model(workspace_root: str | Path = ".") -> str:
@@ -90,7 +94,10 @@ def image_base_url(workspace_root: str | Path = ".") -> str:
 
 
 def image_api_key(workspace_root: str | Path = ".") -> str:
-    return config_value("image", "api_key", ["VIMAX_IMAGE_API_KEY", "VIMAX_LLM_API_KEY", "VIMAX_API_KEY"], llm_api_key(workspace_root), workspace_root)
+    env_names = ["VIMAX_IMAGE_API_KEY", "VIMAX_LLM_API_KEY", "VIMAX_API_KEY"]
+    if api_provider_from_base_url(image_base_url(workspace_root)) == "orvado":
+        env_names = ["VIMAX_IMAGE_API_KEY", "ORVADO_API_KEY", "VIMAX_LLM_API_KEY", "VIMAX_API_KEY"]
+    return config_value("image", "api_key", env_names, llm_api_key(workspace_root), workspace_root)
 
 
 def image_num_candidates(workspace_root: str | Path = ".") -> int:
@@ -135,13 +142,19 @@ def video_base_url(workspace_root: str | Path = ".") -> str:
 
 
 def video_api_key(workspace_root: str | Path = ".") -> str:
-    return config_value("video", "api_key", ["VIMAX_VIDEO_API_KEY", "VIMAX_LLM_API_KEY", "VIMAX_API_KEY"], llm_api_key(workspace_root), workspace_root)
+    env_names = ["VIMAX_VIDEO_API_KEY", "VIMAX_LLM_API_KEY", "VIMAX_API_KEY"]
+    if api_provider_from_base_url(video_base_url(workspace_root)) == "orvado":
+        env_names = ["VIMAX_VIDEO_API_KEY", "ORVADO_API_KEY", "VIMAX_LLM_API_KEY", "VIMAX_API_KEY"]
+    return config_value("video", "api_key", env_names, llm_api_key(workspace_root), workspace_root)
 
 
 def api_provider_from_base_url(base_url: str) -> str:
     normalized = base_url.strip().lower()
     if normalized.rstrip("/") in {"https://generativelanguage.googleapis.com", "https://generativelanguage.googleapis.com/v1beta"}:
         return "google"
+    host = (urlsplit(normalized).hostname or "").lower()
+    if host == "orvado.dev":
+        return "orvado"
     if "openrouter.ai" in normalized:
         return "openrouter"
     if "yunwu.ai" in normalized:
